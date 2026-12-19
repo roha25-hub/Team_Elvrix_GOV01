@@ -60,7 +60,7 @@ export default function CommandCenter() {
             <ArrowUpRight size={15} />
           </Link>
           <span className={demo ? "demo" : "cc-source"}>
-            {demo ? "Demo mode" : "API · Read only"}
+            {demo ? "Demo mode" : "Live agent data"}
           </span>
         </div>
       </div>
@@ -71,7 +71,7 @@ export default function CommandCenter() {
             <p>
               {demo
                 ? "Simulated execution and audit data · No live agent activity."
-                : "Read-only case records. Execution and audit details appear when supplied by the API."}
+                : "Every step the agent recorded for each case: intake, classification, duplicate check, routing, ownership, evidence and human approval."}
             </p>
           </div>
           <Button

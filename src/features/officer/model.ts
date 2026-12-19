@@ -5,7 +5,7 @@ export const departments = Object.values(categories).map(([, name]) => name);
 export const actions: Record<Decision, [string, string]> = {
   claim: [
     "Assign to me",
-    "Take responsibility for coordinating this case as the demo duty officer.",
+    "Take responsibility for coordinating this case as the duty officer.",
   ],
   accept: [
     "Accept ownership",
@@ -21,11 +21,11 @@ export const actions: Record<Decision, [string, string]> = {
   ],
   propose: [
     "Submit resolution",
-    "Record the inspection findings and send completed work for human verification.",
+    "Record the inspection findings and send completed work for human verification. Take the photo at the site: your location is attached so the evidence can be checked.",
   ],
   approve: [
     "Approve closure",
-    "Close this case as the demo approving official. The decision appears in the citizen history.",
+    "Close this case as the approving official. The decision appears in the citizen history and the citizen is notified.",
   ],
   reject: [
     "Reject closure",
@@ -95,6 +95,10 @@ export function nextStep(g: Grievance) {
 }
 export const queues = {
   all: ["Open cases", (g: Grievance) => g.status !== "Closed"],
+  overdue: [
+    "Overdue",
+    (g: Grievance) => g.status !== "Closed" && !!g.overdue,
+  ],
   pending: [
     "Pending assignments",
     (g: Grievance) => g.status !== "Closed" && g.assignee === null,

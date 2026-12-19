@@ -38,9 +38,26 @@ export const grievance = z
       .tuple([z.number().min(-90).max(90), z.number().min(-180).max(180)])
       .optional(),
     execution: execution.optional(),
+    /** Response deadline; overdue cases are escalated automatically. */
+    dueAt: z.iso.datetime({ offset: true }).optional(),
+    overdue: z.boolean().optional(),
+    escalation: z.number().int().min(0).max(3).optional(),
+    /** Department phone, or the city helpline. */
+    contact: z.string().optional(),
     auditEvents: z.array(auditEvent).optional(),
     location: z.string().min(1),
-    category: z.enum(["road", "water", "light", "waste", "park"]),
+    category: z.enum([
+      "road",
+      "water",
+      "drainage",
+      "light",
+      "waste",
+      "park",
+      "sanitation",
+      "encroachment",
+      "animals",
+      "other",
+    ]),
     department: z.string().min(1),
     confirmed: z.boolean(),
     status: z.enum([
@@ -92,6 +109,9 @@ export type OfficerAction = {
   department?: string;
   photo?: string;
   verified?: boolean;
+  /** Officer's phone GPS when submitting a resolution. */
+  latitude?: number;
+  longitude?: number;
 };
 export interface GrievanceService {
   decide?(action: OfficerAction): Promise<Grievance>;

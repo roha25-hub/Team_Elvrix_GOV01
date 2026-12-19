@@ -1,5 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { mockService } from "../src/services/mock";
+import { signIn } from "./session";
 const demo = "http://127.0.0.1:5182/agents";
 test("inspect all seven stages, uncertainty, retry and approval", async ({
   page,
@@ -91,6 +92,7 @@ test("API mode never creates execution or security events and respects actual re
   page,
 }) => {
   const [g] = await mockService.list("officer");
+  await signIn(page, "approver");
   let feed = false;
   await page.route("**/api/v1/grievances?*", (r) =>
     r.fulfill({

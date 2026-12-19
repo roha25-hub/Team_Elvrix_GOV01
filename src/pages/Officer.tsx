@@ -17,18 +17,24 @@ import {
   Landmark,
   ListChecks,
   ShieldCheck,
+  AlarmClock,
+  Settings2,
 } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { motion, useReducedMotion } from "motion/react";
 import { demo, useGrievances } from "@/hooks/useGrievances";
+import { atLeast, roleLabel, useLogout, useSession } from "@/hooks/useSession";
+import { LogOut } from "lucide-react";
 import { queues, type Queue } from "@/features/officer/model";
 import { QueueList } from "@/features/officer/QueueList";
 import { OfficerCase } from "@/features/officer/OfficerCase";
 import { WorkspaceAccessError } from "@/services/http";
 import { Button } from "@/components/ui/button";
+import { NotificationBell } from "@/features/NotificationBell";
 import "@/styles/officer.css";
 const links = [
   ["all", Rows3],
+  ["overdue", AlarmClock],
   ["evidence", ClipboardCheck],
   ["disputes", MessageSquareWarning],
   ["closed", Archive],
@@ -41,6 +47,8 @@ const metrics = [
   ["work", ListChecks],
 ] as const;
 function Sidebar({ queue, close }: { queue: Queue; close?: () => void }) {
+  const { data: user } = useSession();
+  const logout = useLogout();
   return (
     <div className="ops-side">
       <Link className="logo" to="/">
@@ -76,23 +84,54 @@ function Sidebar({ queue, close }: { queue: Queue; close?: () => void }) {
           </Link>
         ))}
         <small>Workspaces</small>
-        <Link to="/agents">
-          <Workflow />
-          Agent Command Center
-          <ArrowUpRight />
-        </Link>
-        <Link to="/citizen">
+        {(demo || atLeast(user, "approver")) && (
+          <Link to="/agents">
+            <Workflow />
+            Agent Command Center
+            <ArrowUpRight />
+          </Link>
+        )}
+        {!demo && atLeast(user, "admin") && (
+          <Link to="/admin">
+            <Settings2 />
+            Admin console
+            <ArrowUpRight />
+          </Link>
+        )}
+        <Link to={demo ? "/citizen" : "/"}>
           <House />
-          Citizen Portal
+          {demo ? "Citizen Portal" : "Public home page"}
           <ArrowUpRight />
         </Link>
       </nav>
       <div className="ops-identity">
         <Landmark />
         <div>
-          Officer Workspace
-          <span>{demo ? "Local demonstration" : "Read-only access"}</span>
+          {demo ? "Officer Workspace" : (user?.name ?? "Officer Workspace")}
+          <span>
+            {demo
+              ? "Local demonstration"
+              : user
+                ? roleLabel[user.role] +
+                  (user.department ? " · " + user.department : "")
+                : ""}
+          </span>
         </div>
+        {!demo && (
+          <button
+            type="button"
+            aria-label="Sign out"
+            title="Sign out"
+            disabled={logout.isPending}
+            onClick={() =>
+              logout.mutate(undefined, {
+                onSettled: () => window.location.assign("/"),
+              })
+            }
+          >
+            <LogOut size={18} />
+          </button>
+        )}
       </div>
     </div>
   );
@@ -170,7 +209,10 @@ export function Officer() {
           {demo ? (
             <span className="demo">Demo mode</span>
           ) : (
-            <span className="ops-read">Read only</span>
+            <>
+              <span className="ops-read">Live</span>
+              <NotificationBell />
+            </>
           )}
         </div>
         <main id="ops-main" tabIndex={-1} ref={main}>

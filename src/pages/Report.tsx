@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
-import { categories } from "@/utils/categories";
+import { categories, categoryHelp } from "@/utils/categories";
 import { LocationField } from "@/features/LocationField";
 import { PhotoField, usePhoto } from "@/features/PhotoField";
 import { Entrance } from "@/components/Feedback";
@@ -10,7 +10,7 @@ import {
   Camera,
   ArrowLeft,
   ArrowRight,
-  Download,
+  Bot,
 } from "lucide-react";
 import { demo, useCitizenAction } from "@/hooks/useGrievances";
 
@@ -22,8 +22,8 @@ export function Report() {
   const photo = usePhoto();
   const [locating, setLocating] = useState(false);
   const blocked = locating || photo.busy || !!photo.error || action.isPending;
-  const [downloaded, setDownloaded] = useState(false);
   const [error, setError] = useState("");
+  const [category, setCategory] = useState(params.get("category") || "");
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (blocked) return;
@@ -38,21 +38,6 @@ export function Report() {
       setError(
         "Enter a category, title, location and description. Blank spaces alone aren’t enough.",
       );
-      return;
-    }
-    if (!demo) {
-      const url = URL.createObjectURL(
-        new Blob(
-          [[title, categories[category][0], location, description].join("\n")],
-          { type: "text/plain" },
-        ),
-      );
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "civicresolve-draft.txt";
-      a.click();
-      setDownloaded(true);
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
       return;
     }
     action.mutate(
@@ -95,29 +80,34 @@ export function Report() {
                 started and what’s affected. Avoid personal details.
               </span>
             </div>
-            {demo && (
+            {!demo && (
               <div>
+                <Bot />
+                <span>
+                  <strong>What the agent does</strong>Classifies the issue,
+                  checks for duplicate reports nearby and routes it to the
+                  responsible department. This takes a few seconds.
+                </span>
+              </div>
+            )}
+            <div>
                 <ClipboardCheck />
                 <span>
                   <strong>After you report</strong>Use your new reference to
                   follow progress in My grievances.
                 </span>
               </div>
-            )}
           </div>
           <p>
             {demo
               ? "Demo reports stay in this browser tab until you close it. No department receives them. Use sample information only."
-              : "Online submission is unavailable. Download a draft for your records. No information is sent."}
+              : "Your report is sent to the department responsible for the location. Phone numbers and other personal details in the description are removed before any automated analysis."}
           </p>
         </div>
         <form
           onSubmit={submit}
           className="card"
-          onInput={() => {
-            setError("");
-            setDownloaded(false);
-          }}
+          onInput={() => setError("")}
         >
           <div className="form-head">
             <h2>Issue details</h2>
@@ -128,7 +118,9 @@ export function Report() {
             <select
               required
               name="category"
-              defaultValue={params.get("category") || ""}
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              aria-describedby="category-help"
             >
               <option value="">Choose a category</option>
               {Object.entries(categories).map(([key, [label]]) => (
@@ -137,6 +129,11 @@ export function Report() {
                 </option>
               ))}
             </select>
+            <small id="category-help">
+              {category in categoryHelp
+                ? categoryHelp[category as keyof typeof categoryHelp]
+                : "Not sure? Choose the closest one; the agent checks it and routes the report to the right department."}
+            </small>
           </label>
           <label>
             Issue title
@@ -152,6 +149,7 @@ export function Report() {
           <LocationField onBusy={setLocating} />
           <label>
             Description
+            <small>English, हिंदी or मराठी are all fine.</small>
             <textarea
               required
               name="description"
@@ -167,29 +165,26 @@ export function Report() {
               placeholder="What happened, and when did you notice it?"
             />
           </label>
-          {demo && <PhotoField photo={photo} />}
+          <PhotoField photo={photo} />
           {action.error && <p role="alert">{action.error.message}</p>}
           {error && (
             <p role="alert" className="text-red-700">
               {error}
             </p>
           )}
-          {downloaded && (
-            <p className="success" role="status">
-              Draft download started. No report was submitted.
+          {action.isPending && !demo && (
+            <p role="status">
+              The agent is analysing your report and choosing the right
+              department…
             </p>
           )}
           <button disabled={blocked} className="action">
-            {demo ? (
-              <>
-                {action.isPending ? "Saving…" : "Create demo report"}{" "}
-                <ArrowRight size={18} />
-              </>
-            ) : (
-              <>
-                Download draft <Download size={18} />
-              </>
-            )}
+            {action.isPending
+              ? "Submitting…"
+              : demo
+                ? "Create demo report"
+                : "Submit report"}{" "}
+            <ArrowRight size={18} />
           </button>
         </form>
       </section>

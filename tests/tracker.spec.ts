@@ -1,6 +1,8 @@
 import { test, expect } from "@playwright/test";
 import { mockService } from "../src/services/mock";
+import { signIn } from "./session";
 test.beforeEach(async ({ page }) => {
+  await signIn(page, "citizen");
   await page.route("**/api/v1/grievances?*", async (route) =>
     route.fulfill({ json: await mockService.list("citizen") }),
   );
@@ -28,6 +30,8 @@ test("search, recover, filter and review evidence", async ({ page }) => {
   await expect(row).toBeFocused();
 });
 test("workspace navigation and route recovery", async ({ page }) => {
+  await page.unroute("**/api/v1/auth/me");
+  await signIn(page, "admin");
   await page.goto("/officer");
   await expect(page.getByRole("listitem")).toHaveCount(4);
   const departments = page.getByRole("combobox", { name: "Department" });
@@ -46,6 +50,11 @@ test("workspace navigation and route recovery", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "Outstanding work",
   );
+  // Citizen pages are for citizen accounts: staff are sent to their own dashboard.
+  await page.goto("/citizen");
+  await expect(page).toHaveURL(/\/admin$/);
+  await page.unroute("**/api/v1/auth/me");
+  await signIn(page, "citizen");
   await page.goto("/missing");
   await page.getByText("Return to Citizen Portal").click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(

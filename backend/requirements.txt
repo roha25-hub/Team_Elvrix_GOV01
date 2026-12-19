@@ -1,0 +1,12 @@
+# Runtime dependencies (exact versions are frozen in requirements.lock after install)
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic>=2.7
+pydantic-settings>=2.3
+psycopg[binary,pool]>=3.2      # PostgreSQL driver + connection pool
+httpx>=0.27                    # HTTP client (Olostep, geocoding, SMS)
+PyJWT>=2.9                     # signs/verifies our session tokens
+slowapi>=0.1.9                 # rate limiting
+google-genai>=1.0              # Gemini (free tier) - the only LLM, reads text and photos
+langgraph>=0.2                 # agent workflow graphs
+pillow>=10                     # photo validation, re-encoding, duplicate-photo hashing

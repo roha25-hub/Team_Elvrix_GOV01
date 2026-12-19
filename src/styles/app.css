@@ -202,6 +202,26 @@ h1 {
   background: #ebf6df;
   color: #478022;
 }
+.drainage {
+  background: #e0f7fa;
+  color: #0e7490;
+}
+.sanitation {
+  background: #fdecef;
+  color: #b4234a;
+}
+.encroachment {
+  background: #fef3c7;
+  color: #92400e;
+}
+.animals {
+  background: #f3ede6;
+  color: #7c4a1e;
+}
+.other {
+  background: #eef1f5;
+  color: #475467;
+}
 strong {
   font-size: 15px;
   font-weight: 650;
