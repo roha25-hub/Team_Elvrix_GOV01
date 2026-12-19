@@ -1,6 +1,9 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { useState, type FormEvent } from "react";
-import { X } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { demo } from "@/hooks/useGrievances";
+import { authApi } from "@/services/http";
+import { MapPin, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { Grievance } from "@/types/grievance";
 import { useOfficerAction } from "@/hooks/useGrievances";
@@ -24,7 +27,14 @@ export function DecisionDialog({
   const photo = usePhoto();
   const [error, setError] = useState("");
   const [label, description] = actions[type];
+  const live = useQuery({
+    queryKey: ["departments", g.id],
+    queryFn: () => authApi.departments(g.id),
+    enabled: !demo && type === "transfer",
+  });
+  const options = demo ? departments : (live.data ?? []);
   const needsNote = !["claim", "accept", "approve"].includes(type);
+  const where = useSiteLocation(type === "propose" && !demo);
   const blocked = mutation.isPending || photo.busy || !!photo.error;
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -45,6 +55,9 @@ export function DecisionDialog({
         department: form.get("department")?.toString(),
         verified: form.has("verified"),
         photo: photo.src,
+        ...(where.coords
+          ? { latitude: where.coords[0], longitude: where.coords[1] }
+          : {}),
       },
       {
         onSuccess: (updated) =>
@@ -74,7 +87,8 @@ export function DecisionDialog({
           <Dialog.Title>{label}</Dialog.Title>
           <Dialog.Description>{description}</Dialog.Description>
           <p className="ops-context">
-            Demo only · {g.id} · {g.department}
+            {demo ? "Demo only" : "Recorded under your name"} · {g.id} ·{" "}
+            {g.department}
           </p>
           <form onSubmit={submit}>
             {type === "transfer" && (
@@ -82,7 +96,7 @@ export function DecisionDialog({
                 Receiving department
                 <select required name="department" defaultValue="">
                   <option value="">Choose department</option>
-                  {departments
+                  {options
                     .filter((name) => name !== g.department)
                     .map((name) => (
                       <option key={name}>{name}</option>
@@ -103,6 +117,16 @@ export function DecisionDialog({
               </label>
             )}
             {type === "propose" && <PhotoField photo={photo} />}
+            {type === "propose" && !demo && (
+              <p className="ops-context" role="status">
+                <MapPin size={14} aria-hidden />{" "}
+                {where.state === "locating"
+                  ? "Getting your location to attach to the evidence…"
+                  : where.coords
+                    ? `Your location is attached (accurate to about ${where.accuracy} m).`
+                    : "Location not available. The evidence will be marked as having no location; allow location access and reopen this form if you are at the site."}
+              </p>
+            )}
             {(type === "approve" || type === "propose") && (
               <label className="ops-check">
                 <input name="verified" type="checkbox" required />
@@ -144,4 +168,28 @@ export function DecisionDialog({
       </Dialog.Portal>
     </Dialog.Root>
   );
+}
+
+/** The officer's current position, used to check that repair evidence was captured on site. */
+function useSiteLocation(enabled: boolean) {
+  const [state, setState] = useState<{
+    state: "idle" | "locating" | "done";
+    coords?: [number, number];
+    accuracy?: number;
+  }>({ state: "idle" });
+  useEffect(() => {
+    if (!enabled || !navigator.geolocation) return;
+    setState({ state: "locating" });
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) =>
+        setState({
+          state: "done",
+          coords: [coords.latitude, coords.longitude],
+          accuracy: Math.round(coords.accuracy),
+        }),
+      () => setState({ state: "done" }),
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 },
+    );
+  }, [enabled]);
+  return state;
 }

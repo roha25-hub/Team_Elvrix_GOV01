@@ -9,6 +9,7 @@ export default ts.config(
       "playwright-report/**",
       "test-results/**",
       "coverage/**",
+      "backend/**",
     ],
   },
   js.configs.recommended,

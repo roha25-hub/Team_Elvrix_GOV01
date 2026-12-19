@@ -13,12 +13,14 @@ import {
 } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { demo } from "@/hooks/useGrievances";
+import { atLeast, useSession } from "@/hooks/useSession";
 import { Button } from "@/components/ui/button";
 import type { Grievance } from "@/types/grievance";
 import { formatDate } from "@/utils/categories";
 import { allowed, actions, blockers, nextStep, type Decision } from "./model";
 import { DecisionDialog } from "./DecisionDialog";
 import { Priority } from "./QueueList";
+import { DueBadge } from "@/features/DueBadge";
 import { EvidenceViewer } from "@/components/EvidenceViewer";
 import { Reveal } from "@/components/Feedback";
 import { hasSamplePhoto } from "@/features/SamplePhoto";
@@ -115,9 +117,11 @@ export function OfficerCase({ g }: { g: Grievance }) {
   const focus = useRef<HTMLParagraphElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const reduced = useReducedMotion();
-  const choices = allowed(g).sort(
-    (a, b) => Number(a === "claim") - Number(b === "claim"),
-  );
+  const { data: user } = useSession();
+  const approver = demo || atLeast(user, "approver");
+  const choices = allowed(g)
+    .filter((type) => approver || (type !== "approve" && type !== "reject"))
+    .sort((a, b) => Number(a === "claim") - Number(b === "claim"));
   useEffect(() => {
     if (notice) focus.current?.focus();
   }, [notice]);
@@ -137,6 +141,7 @@ export function OfficerCase({ g }: { g: Grievance }) {
               {g.location}
             </span>
             <Priority g={g} />
+            <DueBadge g={g} />
             <motion.span
               key={g.status}
               initial={reduced ? false : { opacity: 0.45, y: 3 }}
@@ -158,7 +163,7 @@ export function OfficerCase({ g }: { g: Grievance }) {
           initial={{ opacity: reduced ? 1 : 0.85 }}
           animate={{ opacity: 1 }}
         >
-          <CheckCircle2 size={17} /> Demo saved · {notice}
+          <CheckCircle2 size={17} /> {demo ? "Demo saved" : "Saved"} · {notice}
         </motion.p>
       )}
       <div className="ops-shortcuts">
@@ -204,6 +209,7 @@ export function OfficerCase({ g }: { g: Grievance }) {
                 <strong>{g.department}</strong>
                 <small>
                   {g.confirmed ? "Ownership confirmed" : "Awaiting ownership"}
+                  {g.contact ? " · " + g.contact : ""}
                 </small>
               </div>
             </div>
@@ -226,7 +232,7 @@ export function OfficerCase({ g }: { g: Grievance }) {
               </ul>
             )}
             {g.approvedBy && <p>Approved by {g.approvedBy}</p>}
-            {demo ? (
+            {choices.length > 0 ? (
               <div className="ops-decisions">
                 {choices.map((type, i) => (
                   <Button
@@ -252,7 +258,9 @@ export function OfficerCase({ g }: { g: Grievance }) {
               </div>
             ) : (
               <p className="ops-context">
-                Read only. Decisions require an authorized backend service.
+                {g.status === "Awaiting approval"
+                  ? "Waiting for an approving official to approve or return this case."
+                  : "No decisions are available for this case right now."}
               </p>
             )}
           </section>

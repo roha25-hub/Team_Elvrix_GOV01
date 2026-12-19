@@ -16,6 +16,8 @@ import { demo, useCitizenAction, useGrievances } from "@/hooks/useGrievances";
 import { PhotoField, usePhoto } from "@/features/PhotoField";
 import type { Grievance } from "@/types/grievance";
 import { categories, canDispute, formatDate } from "@/utils/categories";
+import { DueBadge } from "@/features/DueBadge";
+import "@/styles/realworld.css";
 import { Progress } from "@/features/Progress";
 import { EvidenceViewer } from "@/components/EvidenceViewer";
 import { hasSamplePhoto } from "@/features/SamplePhoto";
@@ -91,6 +93,15 @@ function CaseView({ g }: { g: Grievance }) {
             </span>
             <span>Updated {formatDate(g.updated)}</span>
           </div>
+          <div className="case-facts">
+            <DueBadge g={g} />
+            {g.contact && (
+              <span>
+                Department contact:{" "}
+                <a href={"tel:" + g.contact.replace(/[^\d+]/g, "")}>{g.contact}</a>
+              </span>
+            )}
+          </div>
         </div>
         <span className="badge" data-status={g.status}>
           {g.status}
@@ -149,7 +160,7 @@ function CaseView({ g }: { g: Grievance }) {
                 : "Resolution evidence"}
             </h3>
             <p>{g.evidence || "No repair evidence submitted."}</p>
-            {open && demo && (
+            {open && (
               <a href="#dispute" className="text-link jump-dispute">
                 Dispute this resolution ↓
               </a>
@@ -252,19 +263,15 @@ function CaseView({ g }: { g: Grievance }) {
                   {action.error && <p role="alert">{action.error.message}</p>}
                 </div>
               )}
-            {open && !demo && (
-              <p>
-                Online disputes are unavailable until the submission service is
-                connected.
-              </p>
-            )}
           </section>
-          {open && demo && (
+          {open && (
             <Dispute
               id={g.id}
               onSaved={() =>
                 setConfirmation(
-                  "Demo dispute saved. This case has been reopened in your tab. No department was contacted.",
+                  demo
+                    ? "Demo dispute saved. This case has been reopened in your tab. No department was contacted."
+                    : "Dispute submitted. The case has been reopened and the department must verify the repair again.",
                 )
               }
             />
@@ -335,8 +342,10 @@ function Dispute({ id, onSaved }: { id: string; onSaved: () => void }) {
         Dispute resolution
       </h2>
       <p>
-        Still unresolved? Explain what needs another review. This will reopen
-        the demo case in this tab.
+        Still unresolved? Explain what needs another review.{" "}
+        {demo
+          ? "This will reopen the demo case in this tab."
+          : "This reopens the case for the department and an approving official."}
       </p>
       <label>
         Dispute reason
@@ -356,7 +365,11 @@ function Dispute({ id, onSaved }: { id: string; onSaved: () => void }) {
         className="action"
         disabled={action.isPending || photo.busy || !!photo.error}
       >
-        {action.isPending ? "Saving…" : "Submit demo dispute"}{" "}
+        {action.isPending
+          ? "Saving…"
+          : demo
+            ? "Submit demo dispute"
+            : "Submit dispute"}{" "}
         <ArrowRight size={17} />
       </button>
     </form>

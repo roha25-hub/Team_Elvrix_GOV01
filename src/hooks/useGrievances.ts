@@ -5,7 +5,7 @@ import type {
   CitizenAction,
   OfficerAction,
 } from "@/types/grievance";
-import { httpService } from "@/services/http";
+import { apiBase, httpService } from "@/services/http";
 export const demo =
   import.meta.env.DEV && import.meta.env.VITE_USE_MOCKS !== "false";
 const service: GrievanceService = demo
@@ -20,9 +20,7 @@ const service: GrievanceService = demo
         return (await import("@/services/mock")).mockService.list(...args);
       },
     }
-  : httpService(
-      import.meta.env.VITE_API_BASE_URL || "http://localhost:8000/api/v1",
-    );
+  : httpService(apiBase);
 export function useGrievances(workspace: Workspace) {
   return useQuery({
     queryKey: ["grievances", workspace],

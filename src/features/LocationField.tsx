@@ -1,5 +1,10 @@
 import { useState, useRef } from "react";
 import { LocateFixed } from "lucide-react";
+import { demo } from "@/hooks/useGrievances";
+// Demo mode suggests sample areas; real reports can come from any Indian city.
+const areas = demo
+  ? ["Baner", "Kothrud", "Shivajinagar", "Aundh", "Wakad"].map((a) => a + ", Pune")
+  : [];
 export function LocationField({ onBusy }: { onBusy: (busy: boolean) => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [state, setState] = useState<"idle" | "busy" | "error" | "ready">(
@@ -36,15 +41,15 @@ export function LocationField({ onBusy }: { onBusy: (busy: boolean) => void }) {
           list="areas"
           readOnly={state === "busy"}
           maxLength={120}
-          placeholder="Street, landmark and city"
+          placeholder="Street or landmark, area, city (e.g. Near Zero Mile, Sitabuldi, Nagpur)"
           pattern=".*\S.*"
           title="Enter a street or landmark"
           onChange={() => setState("idle")}
         />
       </label>
       <datalist id="areas">
-        {["Baner", "Kothrud", "Shivajinagar", "Aundh", "Wakad"].map((area) => (
-          <option key={area} value={area + ", Pune"} />
+        {areas.map((area) => (
+          <option key={area} value={area} />
         ))}
       </datalist>
       <button type="button" disabled={state === "busy"} onClick={locate}>

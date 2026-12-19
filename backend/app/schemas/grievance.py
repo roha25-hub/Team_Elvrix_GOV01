@@ -1,0 +1,99 @@
+"""Mirror of frontend/src/types/grievance.ts and operations.ts.
+
+Serialise with `to_json()`: fields that were never set are omitted (Zod `.optional()`
+rejects null), while fields explicitly set to None stay as null (Zod `.nullable()`)."""
+
+import datetime as dt
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
+
+from app.core.categories import Category
+
+Stage = Literal["intake", "classification", "duplicate", "routing", "ownership", "evidence", "approval"]
+StepState = Literal["Completed", "Pending", "Uncertain", "Failed", "Running", "Blocked"]
+Status = Literal["In progress", "Under review", "Awaiting approval", "Closed", "Reopened"]
+
+
+class CamelModel(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    def to_json(self) -> dict:
+        return self.model_dump(mode="json", by_alias=True, exclude_unset=True)
+
+
+class HistoryEvent(CamelModel):
+    date: dt.date
+    actor: Literal["Citizen", "Agent", "Department", "Official"]
+    message: str = Field(min_length=1)
+
+
+class StepEvent(CamelModel):
+    step: Stage
+    at: dt.datetime | None = None
+    state: StepState
+    summary: str = Field(min_length=1)
+    tool: str | None = None
+    evidence: str | None = None
+    retry: str | None = None
+
+
+class Execution(CamelModel):
+    state: StepState
+    active_step: Stage | None
+    events: list[StepEvent]
+
+
+class AuditEventOut(CamelModel):
+    at: dt.datetime
+    kind: Literal["Authorization denied", "Invalid input", "Transition rejected", "Execution failed"]
+    summary: str = Field(min_length=1)
+
+
+class AgentSummary(CamelModel):
+    state: Literal["Completed", "Uncertain", "Failed", "Pending"]
+    summary: str
+    recommendation: str | None = None
+
+
+class Resolution(CamelModel):
+    location: str = Field(min_length=1)
+    submitted_at: dt.datetime
+    photo: str | None = None
+
+
+class DisputeOut(CamelModel):
+    reason: str = Field(min_length=1)
+    photo: str | None = None
+
+
+class Grievance(CamelModel):
+    id: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    description: str | None = None
+    photo: str | None = None
+    dispute: DisputeOut | None = None
+    history: list[HistoryEvent] | None = None
+    priority: Literal["High", "Medium", "Low"] | None = None
+    assignee: str | None = None
+    reported_at: dt.datetime | None = None
+    resolution: Resolution | None = None
+    agent: AgentSummary | None = None
+    reopening_requested: bool | None = None
+    coordinates: tuple[float, float] | None = None
+    due_at: dt.datetime | None = None        # response deadline
+    overdue: bool | None = None
+    escalation: int | None = None           # 0 none, 1 approvers alerted, 2 admins alerted
+    contact: str | None = None              # department phone, else the city helpline
+    execution: Execution | None = None
+    audit_events: list[AuditEventOut] | None = None
+    location: str = Field(min_length=1)
+    category: Category
+    department: str = Field(min_length=1)
+    confirmed: bool
+    status: Status
+    updated: dt.date
+    outstanding: list[str]
+    evidence: str | None
+    approved_by: str | None

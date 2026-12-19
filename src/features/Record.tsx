@@ -1,26 +1,10 @@
-import {
-  ChevronRight,
-  Construction,
-  Droplets,
-  Lightbulb,
-  Trash2,
-  Trees,
-  MapPin,
-  CheckCircle2,
-} from "lucide-react";
+import { ChevronRight, MapPin, CheckCircle2 } from "lucide-react";
 import type { Grievance } from "@/types/grievance";
 import { Link } from "react-router";
-import { demo } from "@/hooks/useGrievances";
 import { canDispute } from "@/utils/categories";
+import { categoryIcons as icons } from "@/utils/categoryIcons";
 import { Reveal } from "@/components/Feedback";
 import { Panel } from "@/components/Panel";
-const icons = {
-  road: Construction,
-  water: Droplets,
-  light: Lightbulb,
-  waste: Trash2,
-  park: Trees,
-};
 const date = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "short",
@@ -90,7 +74,7 @@ export function RecordRow({
             View full details <ChevronRight size={18} />
           </Link>
         )}
-        {!officer && demo && canDispute(g) && (
+        {!officer && canDispute(g) && (
           <Link
             className="text-link"
             to={"/citizen/" + encodeURIComponent(g.id) + "#dispute"}

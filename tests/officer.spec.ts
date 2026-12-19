@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { mockService } from "../src/services/mock";
+import { signIn } from "./session";
 const demo = "http://127.0.0.1:5182/officer";
 async function confirm(
   page: Page,
@@ -92,9 +93,10 @@ test("dispute review requires corrective work", async ({ page }) => {
     page.getByRole("button", { name: "Approve closure" }),
   ).toHaveCount(0);
 });
-test("HTTP mode respects denied reads and offers no local decisions", async ({
+test("HTTP mode respects denied reads and offers only role-appropriate decisions", async ({
   page,
 }) => {
+  await signIn(page, "officer");
   let allowed = false;
   await page.route("**/api/v1/grievances?*", async (route) => {
     expect(route.request().method()).toBe("GET");
@@ -105,7 +107,10 @@ test("HTTP mode respects denied reads and offers no local decisions", async ({
   await expect(page.getByRole("alert")).toContainText("Access denied");
   allowed = true;
   await page.getByRole("button", { name: "Retry" }).click();
-  await expect(page.getByText(/Decisions require/)).toBeVisible();
+  // Officers can return a case for more evidence, but only approvers can close it.
+  await expect(
+    page.getByRole("button", { name: "Request evidence" }),
+  ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Approve closure" }),
   ).toHaveCount(0);

@@ -2,11 +2,6 @@ import {
   ChevronRight,
   Search,
   Inbox,
-  Construction,
-  Droplets,
-  Lightbulb,
-  Trees,
-  Trash2,
   ChartNoAxesColumn,
 } from "lucide-react";
 import { useNavigate, useSearchParams } from "react-router";
@@ -14,15 +9,10 @@ import { motion, useReducedMotion } from "motion/react";
 import { type Grievance } from "@/types/grievance";
 import { queues, type Queue, nextStep } from "./model";
 import { categories } from "@/utils/categories";
+import { categoryIcons as icons } from "@/utils/categoryIcons";
+import { DueBadge } from "@/features/DueBadge";
 import { Reveal } from "@/components/Feedback";
 import { Button } from "@/components/ui/button";
-const icons = {
-  road: Construction,
-  water: Droplets,
-  light: Lightbulb,
-  waste: Trash2,
-  park: Trees,
-};
 export function Priority({ g }: { g: Grievance }) {
   return (
     <span className="ops-priority" data-level={g.priority}>
@@ -151,6 +141,7 @@ export function QueueList({
                         <small>
                           {g.id} · {g.location}
                         </small>
+                        <DueBadge g={g} compact />
                       </span>
                     </span>
                     <Priority g={g} />

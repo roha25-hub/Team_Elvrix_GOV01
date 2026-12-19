@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { Camera, X } from "lucide-react";
+import { demo } from "@/hooks/useGrievances";
 export function usePhoto() {
   const [src, setSrc] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -67,7 +68,10 @@ export function PhotoField({ photo }: { photo: ReturnType<typeof usePhoto> }) {
         />
       </label>
       <p id="photo-help">
-        JPEG, PNG or WebP up to 5 MB. A resized copy stays in this tab.
+        JPEG, PNG or WebP up to 5 MB.{" "}
+        {demo
+          ? "A resized copy stays in this tab."
+          : "A resized copy without location metadata is uploaded."}
       </p>
       {photo.busy && <p role="status">Preparing photo…</p>}
       {photo.error && <p role="alert">{photo.error}</p>}
