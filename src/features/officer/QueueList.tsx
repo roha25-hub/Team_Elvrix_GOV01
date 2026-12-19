@@ -32,12 +32,18 @@ export function QueueList({
   const reduced = useReducedMotion();
   const navigate = useNavigate();
   const value = (name: string) => params.get(name) ?? "";
-  const update = (name: string, val: string) => {
-    const next = new URLSearchParams(params);
-    if (val) next.set(name, val);
-    else next.delete(name);
-    setParams(next, { replace: true });
-  };
+  // Build on the LATEST filters (not this render's copy): typing and changing a filter in
+  // quick succession must not drop the earlier change.
+  const update = (name: string, val: string) =>
+    setParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (val) next.set(name, val);
+        else next.delete(name);
+        return next;
+      },
+      { replace: true },
+    );
   const source = data.filter(queues[queue][1]);
   const filters = ["department", "status", "priority"] as const;
   const list = source.filter(

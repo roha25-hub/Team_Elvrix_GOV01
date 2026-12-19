@@ -27,8 +27,18 @@ async def open_pool() -> None:
         min_size=1,
         max_size=settings.db_pool_max,
         open=False,
+        # Supabase's pooler (and home routers) drop idle connections. So:
+        #   check        - every connection is tested before it is handed out; a dead one is
+        #                  replaced silently instead of failing the user's request
+        #   max_idle     - idle connections are closed before the server would drop them
+        #   max_lifetime - connections are renewed regularly
+        #   keepalives   - TCP keep-alive packets stop silent drops in between
+        check=AsyncConnectionPool.check_connection,
+        max_idle=60,
+        max_lifetime=600,
         # prepare_threshold=None keeps it compatible with Supabase's connection pooler.
-        kwargs={"row_factory": dict_row, "autocommit": True, "prepare_threshold": None},
+        kwargs={"row_factory": dict_row, "autocommit": True, "prepare_threshold": None,
+                "keepalives": 1, "keepalives_idle": 30, "keepalives_interval": 10, "keepalives_count": 3},
     )
     await _pool.open(wait=True, timeout=20)
     logger.info("Database pool opened.")

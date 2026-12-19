@@ -16,7 +16,12 @@ from app.api.v1 import api_router
 from app.core.config import get_settings
 from app.core.crypto import SecretNotConfigured
 from app.core.logging import setup_logging
-from app.core.middleware import BodySizeLimitMiddleware, OriginCheckMiddleware, SecurityHeadersMiddleware
+from app.core.middleware import (
+    BodySizeLimitMiddleware,
+    OriginCheckMiddleware,
+    RetryReadsOnDroppedConnection,
+    SecurityHeadersMiddleware,
+)
 from app.core.ratelimit import limiter
 from app.db.pool import DatabaseUnavailable, close_pool, open_pool
 from app.services import directory, sla
@@ -68,6 +73,7 @@ def create_app() -> FastAPI:
 
     # Middleware: the last one added runs first on each request.
     app.state.limiter = limiter
+    app.add_middleware(RetryReadsOnDroppedConnection)  # innermost: wraps only the route itself
     app.add_middleware(SlowAPIMiddleware)
     app.add_middleware(
         CORSMiddleware,

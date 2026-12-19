@@ -23,7 +23,7 @@ async def send_otp(phone: str, code: str) -> None:
     settings = get_settings()
     message = f"{code} is your CivicResolve verification code. It expires in {settings.otp_ttl_minutes} minutes. Do not share it."
     if settings.sms_provider == "console":
-        logger.warning("DEV OTP for %s: %s", _masked(phone), code)
+        logger.info("DEV OTP for %s: %s", _masked(phone), code)
         return
     await send_text(phone, message)
 

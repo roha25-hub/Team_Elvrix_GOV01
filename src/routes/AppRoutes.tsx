@@ -4,11 +4,14 @@ import { Tracker } from "@/pages/Tracker";
 import { CaseDetails } from "@/pages/CaseDetails";
 import { Home } from "@/pages/Home";
 import { Report } from "@/pages/Report";
-import { Officer } from "@/pages/Officer";
 import { Auth } from "@/pages/Auth";
 import { RequireRole } from "@/features/auth/RequireRole";
 import { lazy, Suspense } from "react";
 const CommandCenter = lazy(() => import("@/pages/CommandCenter"));
+// Staff-only workspace: loaded when an officer opens it, not by every citizen.
+const Officer = lazy(() =>
+  import("@/pages/Officer").then((m) => ({ default: m.Officer })),
+);
 const Admin = lazy(() => import("@/pages/Admin"));
 const Account = lazy(() => import("@/pages/Account"));
 const Privacy = lazy(() => import("@/pages/Privacy"));
@@ -49,7 +52,9 @@ export function AppRoutes() {
         path="officer/:id?"
         element={
           <RequireRole role="officer">
-            <Officer />
+            <Suspense fallback={loading}>
+              <Officer />
+            </Suspense>
           </RequireRole>
         }
       />
