@@ -11,6 +11,7 @@ import {
   type StaffRole,
 } from "@/services/http";
 import { categories } from "@/utils/categories";
+import { ImportProgress } from "@/features/ImportProgress";
 import type { Grievance } from "@/types/grievance";
 import { roleLabel, useSession } from "@/hooks/useSession";
 import "@/styles/realworld.css";
@@ -18,11 +19,42 @@ import "@/styles/realworld.css";
 type Category = Grievance["category"];
 const categoryKeys = Object.keys(categories) as Category[];
 const STATES = [
-  "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh", "Goa", "Gujarat", "Haryana",
-  "Himachal Pradesh", "Jharkhand", "Karnataka", "Kerala", "Madhya Pradesh", "Maharashtra", "Manipur",
-  "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Punjab", "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana",
-  "Tripura", "Uttar Pradesh", "Uttarakhand", "West Bengal", "Andaman and Nicobar Islands", "Chandigarh",
-  "Dadra and Nagar Haveli and Daman and Diu", "Delhi", "Jammu and Kashmir", "Ladakh", "Lakshadweep", "Puducherry",
+  "Andhra Pradesh",
+  "Arunachal Pradesh",
+  "Assam",
+  "Bihar",
+  "Chhattisgarh",
+  "Goa",
+  "Gujarat",
+  "Haryana",
+  "Himachal Pradesh",
+  "Jharkhand",
+  "Karnataka",
+  "Kerala",
+  "Madhya Pradesh",
+  "Maharashtra",
+  "Manipur",
+  "Meghalaya",
+  "Mizoram",
+  "Nagaland",
+  "Odisha",
+  "Punjab",
+  "Rajasthan",
+  "Sikkim",
+  "Tamil Nadu",
+  "Telangana",
+  "Tripura",
+  "Uttar Pradesh",
+  "Uttarakhand",
+  "West Bengal",
+  "Andaman and Nicobar Islands",
+  "Chandigarh",
+  "Dadra and Nagar Haveli and Daman and Diu",
+  "Delhi",
+  "Jammu and Kashmir",
+  "Ladakh",
+  "Lakshadweep",
+  "Puducherry",
 ];
 const statusTone: Record<City["status"], [string, string]> = {
   ready: ["ok", "Imported"],
@@ -47,7 +79,9 @@ export default function Admin() {
     queryFn: ({ signal }) => adminApi.overview(signal),
     // keep refreshing while an import is running
     refetchInterval: (q) =>
-      q.state.data?.cities.some((c) => c.status === "pending" || c.status === "running")
+      q.state.data?.cities.some(
+        (c) => c.status === "pending" || c.status === "running",
+      )
         ? 4000
         : 30_000,
   });
@@ -61,9 +95,10 @@ export default function Admin() {
         <p className="kicker">Administration</p>
         <h1>Admin console</h1>
         <p className="rw-lead">
-          Manage the cities CivicResolve serves, their official departments (read from each
-          city's own website with Olostep), response deadlines and staff accounts. Every change
-          is recorded in the audit log under your name.
+          Manage the cities CivicResolve serves, their official departments
+          (read from each city's own website with Olostep), response deadlines
+          and staff accounts. Every change is recorded in the audit log under
+          your name.
         </p>
       </div>
       <div className="rw-tabs" role="tablist" aria-label="Admin sections">
@@ -130,11 +165,12 @@ function OverviewTab({ data }: { data: Overview }) {
       <div className="rw-card">
         <h2>How routing works</h2>
         <p>
-          When a citizen reports from a city CivicResolve has not seen before, the city is added
-          automatically and its department list is read from the official website (only
-          .gov.in / .nic.in pages). Until it is ready, its cases wait for routing and are
-          assigned automatically when the import finishes. Complaint types that no department
-          claims go to an approving official for manual routing: fix them in{" "}
+          When a citizen reports from a city CivicResolve has not seen before,
+          the city is added automatically and its department list is read from
+          the official website (only .gov.in / .nic.in pages). Until it is
+          ready, its cases wait for routing and are assigned automatically when
+          the import finishes. Complaint types that no department claims go to
+          an approving official for manual routing: fix them in{" "}
           <em>Cities &amp; departments</em>.
         </p>
       </div>
@@ -146,12 +182,16 @@ function OverviewTab({ data }: { data: Overview }) {
 
 function CitiesTab({ cities }: { cities: City[] }) {
   const client = useQueryClient();
-  const [selected, setSelected] = useState<string | null>(cities[0]?.id ?? null);
+  const [selected, setSelected] = useState<string | null>(
+    cities[0]?.id ?? null,
+  );
   const [message, setMessage] = useState("");
   const add = useMutation({
     mutationFn: adminApi.addCity,
     onSuccess: () => {
-      setMessage("Import started. Reading the official website usually takes 1-4 minutes.");
+      setMessage(
+        "Import started. Reading the official website usually takes 1-4 minutes.",
+      );
       client.invalidateQueries({ queryKey: ["admin"] });
     },
   });
@@ -176,20 +216,37 @@ function CitiesTab({ cities }: { cities: City[] }) {
   return (
     <>
       <div className="rw-card">
-        <h2>Add a city</h2>
+        <h2>
+          Add a city{" "}
+          <span className="rw-chip" data-tone="busy">
+            Powered by Olostep
+          </span>
+        </h2>
         <p>
-          Olostep finds the municipal corporation's official website, reads its site map and
-          department pages, and Gemini matches each department to the complaint types it
-          handles. Costs about 10-40 Olostep credits per city, once.
+          Olostep finds the municipal corporation's official website, reads its
+          site map and department pages, and Gemini matches each department to
+          the complaint types it handles. Costs about 10-40 Olostep credits per
+          city, once.
         </p>
         <form className="rw-form" onSubmit={submit}>
           <label>
             City
-            <input name="city" required minLength={2} maxLength={80} placeholder="e.g. Indore" />
+            <input
+              name="city"
+              required
+              minLength={2}
+              maxLength={80}
+              placeholder="e.g. Indore"
+            />
           </label>
           <label>
             State / UT
-            <input name="state" required list="states" placeholder="e.g. Madhya Pradesh" />
+            <input
+              name="state"
+              required
+              list="states"
+              placeholder="e.g. Madhya Pradesh"
+            />
             <datalist id="states">
               {STATES.map((s) => (
                 <option key={s} value={s} />
@@ -198,19 +255,37 @@ function CitiesTab({ cities }: { cities: City[] }) {
           </label>
           <label>
             Official website (optional)
-            <input name="website" type="url" placeholder="https://…gov.in" maxLength={200} />
+            <input
+              name="website"
+              type="url"
+              placeholder="https://…gov.in"
+              maxLength={200}
+            />
           </label>
           <Button type="submit" disabled={add.isPending}>
             {add.isPending ? "Starting…" : "Import departments"}
           </Button>
         </form>
         {(add.error || message) && (
-          <p className="rw-note" data-tone={add.error ? "bad" : "ok"} role="status" style={{ marginTop: 12 }}>
+          <p
+            className="rw-note"
+            data-tone={add.error ? "bad" : "ok"}
+            role="status"
+            style={{ marginTop: 12 }}
+          >
             {add.error?.message ?? message}
           </p>
         )}
       </div>
 
+      {cities
+        .filter((c) => c.status === "running" || c.status === "pending")
+        .map((c) => (
+          <div className="rw-card" key={c.id}>
+            <h2>Importing {c.city}</h2>
+            <ImportProgress city={c} />
+          </div>
+        ))}
       <div className="rw-card">
         <h2>Cities</h2>
         <div className="rw-table-wrap">
@@ -231,7 +306,11 @@ function CitiesTab({ cities }: { cities: City[] }) {
                 return (
                   <tr key={c.id}>
                     <td>
-                      <button className="text-link" onClick={() => setSelected(c.id)} aria-pressed={selected === c.id}>
+                      <button
+                        className="text-link"
+                        onClick={() => setSelected(c.id)}
+                        aria-pressed={selected === c.id}
+                      >
                         <strong>{c.name}</strong>
                       </button>
                       <small>
@@ -239,8 +318,13 @@ function CitiesTab({ cities }: { cities: City[] }) {
                       </small>
                       {c.website && (
                         <small>
-                          <a href={c.website} target="_blank" rel="noreferrer noopener">
-                            {new URL(c.website).hostname} <ExternalLink size={11} />
+                          <a
+                            href={c.website}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                          >
+                            {new URL(c.website).hostname}{" "}
+                            <ExternalLink size={11} />
                           </a>
                         </small>
                       )}
@@ -249,20 +333,34 @@ function CitiesTab({ cities }: { cities: City[] }) {
                       <span className="rw-chip" data-tone={tone}>
                         {label}
                       </span>
-                      {c.importedAt && <small>{dateTime.format(new Date(c.importedAt))}</small>}
-                      {c.credits != null && <small>{c.credits} credits used</small>}
-                      {c.error && <small style={{ color: "#b42318" }}>{c.error}</small>}
+                      {c.importedAt && (
+                        <small>{dateTime.format(new Date(c.importedAt))}</small>
+                      )}
+                      {c.credits != null && (
+                        <small>{c.credits} credits used</small>
+                      )}
+                      {c.error && (
+                        <small style={{ color: "#b42318" }}>{c.error}</small>
+                      )}
                     </td>
                     <td>{c.departments}</td>
                     <td>
                       {c.openCases}
-                      {c.unrouted > 0 && <small style={{ color: "#b42318" }}>{c.unrouted} waiting for routing</small>}
+                      {c.unrouted > 0 && (
+                        <small style={{ color: "#b42318" }}>
+                          {c.unrouted} waiting for routing
+                        </small>
+                      )}
                     </td>
                     <td>{c.helpline ?? "-"}</td>
                     <td>
                       <Button
                         variant="outline"
-                        disabled={reimport.isPending || c.status === "running" || c.status === "pending"}
+                        disabled={
+                          reimport.isPending ||
+                          c.status === "running" ||
+                          c.status === "pending"
+                        }
                         onClick={() => reimport.mutate(c.id)}
                         title="Read the official website again"
                       >
@@ -293,29 +391,44 @@ function DepartmentsCard({ city }: { city: City }) {
   });
   const [editing, setEditing] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
-  const covered = new Set(query.data?.filter((d) => d.active).flatMap((d) => d.categories));
+  const covered = new Set(
+    query.data?.filter((d) => d.active).flatMap((d) => d.categories),
+  );
   const missing = categoryKeys.filter((k) => !covered.has(k));
-  const list = (query.data ?? []).filter((d) => showAll || (d.active && d.categories.length));
+  const list = (query.data ?? []).filter(
+    (d) => showAll || (d.active && d.categories.length),
+  );
   return (
     <div className="rw-card">
       <h2>{city.name}: departments</h2>
+      <ImportProgress city={city} compact={city.status !== "running"} />
       <p>
-        Complaint types decide routing. Departments with no complaint types (finance, elections…)
-        are kept for transfers but never receive new cases automatically.
+        Complaint types decide routing. Departments with no complaint types
+        (finance, elections…) are kept for transfers but never receive new cases
+        automatically.
       </p>
       {query.data && missing.length > 0 && (
         <p className="rw-note" data-tone="bad">
-          No department handles: {missing.map((k) => categories[k][0]).join(", ")}. Reports of
-          these types wait for manual routing. Edit a department below to assign them.
+          No department handles:{" "}
+          {missing.map((k) => categories[k][0]).join(", ")}. Reports of these
+          types wait for manual routing. Edit a department below to assign them.
         </p>
       )}
       <label className="rw-checks" style={{ margin: "10px 0" }}>
         <span>
-          <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} /> Show all{" "}
-          {query.data?.length ?? ""} departments
+          <input
+            type="checkbox"
+            checked={showAll}
+            onChange={(e) => setShowAll(e.target.checked)}
+          />{" "}
+          Show all {query.data?.length ?? ""} departments
         </span>
       </label>
-      {query.isError && <p className="rw-note" data-tone="bad">{query.error.message}</p>}
+      {query.isError && (
+        <p className="rw-note" data-tone="bad">
+          {query.error.message}
+        </p>
+      )}
       {query.isPending && (
         <p className="rw-note" role="status">
           Loading departments…
@@ -347,11 +460,17 @@ function DepartmentsCard({ city }: { city: City }) {
                     <strong>{d.name}</strong>
                     {d.responsibilities && <small>{d.responsibilities}</small>}
                     <small>
-                      {d.origin === "olostep" ? "From official website" : "Added by hand"}
+                      {d.origin === "olostep"
+                        ? "From official website"
+                        : "Added by hand"}
                       {d.source && (
                         <>
                           {" · "}
-                          <a href={d.source} target="_blank" rel="noreferrer noopener">
+                          <a
+                            href={d.source}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                          >
                             source
                           </a>
                         </>
@@ -417,11 +536,19 @@ function DepartmentEditor({ d, done }: { d: Department; done: () => void }) {
   return (
     <form className="rw-row-editor" onSubmit={submit}>
       <strong>{d.name}</strong>
-      <fieldset className="rw-checks" style={{ border: 0, padding: 0, margin: 0 }}>
+      <fieldset
+        className="rw-checks"
+        style={{ border: 0, padding: 0, margin: 0 }}
+      >
         <legend className="sr-only">Complaint types handled</legend>
         {categoryKeys.map((k) => (
           <label key={k}>
-            <input type="checkbox" name="categories" value={k} defaultChecked={d.categories.includes(k)} />
+            <input
+              type="checkbox"
+              name="categories"
+              value={k}
+              defaultChecked={d.categories.includes(k)}
+            />
             {categories[k][0]}
           </label>
         ))}
@@ -429,7 +556,13 @@ function DepartmentEditor({ d, done }: { d: Department; done: () => void }) {
       <div className="rw-form">
         <label>
           Response deadline (hours, empty = by priority)
-          <input name="slaHours" type="number" min={1} max={2160} defaultValue={d.slaHours ?? ""} />
+          <input
+            name="slaHours"
+            type="number"
+            min={1}
+            max={2160}
+            defaultValue={d.slaHours ?? ""}
+          />
         </label>
         <label>
           Phone
@@ -437,15 +570,25 @@ function DepartmentEditor({ d, done }: { d: Department; done: () => void }) {
         </label>
         <label>
           E-mail
-          <input name="email" type="email" maxLength={120} defaultValue={d.email ?? ""} />
+          <input
+            name="email"
+            type="email"
+            maxLength={120}
+            defaultValue={d.email ?? ""}
+          />
         </label>
         <label className="rw-checks">
           <span>
-            <input name="active" type="checkbox" defaultChecked={d.active} /> Active
+            <input name="active" type="checkbox" defaultChecked={d.active} />{" "}
+            Active
           </span>
         </label>
       </div>
-      {save.error && <p className="rw-note" data-tone="bad">{save.error.message}</p>}
+      {save.error && (
+        <p className="rw-note" data-tone="bad">
+          {save.error.message}
+        </p>
+      )}
       <div className="rw-actions">
         <Button type="submit" disabled={save.isPending}>
           {save.isPending ? "Saving…" : "Save"}
@@ -463,8 +606,13 @@ function DepartmentEditor({ d, done }: { d: Department; done: () => void }) {
 function StaffTab({ cities }: { cities: City[] }) {
   const client = useQueryClient();
   const { data: me } = useSession();
-  const staff = useQuery({ queryKey: ["admin", "staff"], queryFn: ({ signal }) => adminApi.staff(signal) });
-  const [cityId, setCityId] = useState(cities.find((c) => c.status === "ready")?.id ?? cities[0]?.id ?? "");
+  const staff = useQuery({
+    queryKey: ["admin", "staff"],
+    queryFn: ({ signal }) => adminApi.staff(signal),
+  });
+  const [cityId, setCityId] = useState(
+    cities.find((c) => c.status === "ready")?.id ?? cities[0]?.id ?? "",
+  );
   const [role, setRole] = useState<StaffRole>("officer");
   const departments = useQuery({
     queryKey: ["admin", "departments", cityId, "staff-form"],
@@ -483,7 +631,9 @@ function StaffTab({ cities }: { cities: City[] }) {
         name: String(form.get("name")).trim(),
         phone: String(form.get("phone")).trim(),
         role,
-        ...(role === "officer" ? { departmentId: String(form.get("departmentId")) } : {}),
+        ...(role === "officer"
+          ? { departmentId: String(form.get("departmentId")) }
+          : {}),
       },
       { onSuccess: () => (e.target as HTMLFormElement).reset() },
     );
@@ -494,8 +644,8 @@ function StaffTab({ cities }: { cities: City[] }) {
       <div className="rw-card">
         <h2>Create a staff account</h2>
         <p>
-          Staff cannot register themselves. They sign in at the normal sign-in page with this
-          official mobile number and a one-time code.
+          Staff cannot register themselves. They sign in at the normal sign-in
+          page with this official mobile number and a one-time code.
         </p>
         <form className="rw-form" onSubmit={submit}>
           <label>
@@ -504,11 +654,20 @@ function StaffTab({ cities }: { cities: City[] }) {
           </label>
           <label>
             Official mobile number
-            <input name="phone" required inputMode="tel" pattern="[0-9+ -]{10,16}" placeholder="98XXXXXXXX" />
+            <input
+              name="phone"
+              required
+              inputMode="tel"
+              pattern="[0-9+ -]{10,16}"
+              placeholder="98XXXXXXXX"
+            />
           </label>
           <label>
             Role
-            <select value={role} onChange={(e) => setRole(e.target.value as StaffRole)}>
+            <select
+              value={role}
+              onChange={(e) => setRole(e.target.value as StaffRole)}
+            >
               <option value="officer">{roleLabel.officer}</option>
               <option value="approver">{roleLabel.approver}</option>
               <option value="admin">{roleLabel.admin}</option>
@@ -518,7 +677,10 @@ function StaffTab({ cities }: { cities: City[] }) {
             <>
               <label>
                 City
-                <select value={cityId} onChange={(e) => setCityId(e.target.value)}>
+                <select
+                  value={cityId}
+                  onChange={(e) => setCityId(e.target.value)}
+                >
                   {cities.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.city}
@@ -546,14 +708,23 @@ function StaffTab({ cities }: { cities: City[] }) {
           </Button>
         </form>
         {add.error && (
-          <p className="rw-note" data-tone="bad" role="alert" style={{ marginTop: 12 }}>
+          <p
+            className="rw-note"
+            data-tone="bad"
+            role="alert"
+            style={{ marginTop: 12 }}
+          >
             {add.error.message}
           </p>
         )}
       </div>
       <div className="rw-card">
         <h2>Staff</h2>
-        {staff.isError && <p className="rw-note" data-tone="bad">{staff.error.message}</p>}
+        {staff.isError && (
+          <p className="rw-note" data-tone="bad">
+            {staff.error.message}
+          </p>
+        )}
         {staff.isPending && (
           <p className="rw-note" role="status">
             Loading staff…
@@ -585,7 +756,8 @@ function StaffTab({ cities }: { cities: City[] }) {
 function StaffRow({ s, self }: { s: StaffMember; self: boolean }) {
   const client = useQueryClient();
   const update = useMutation({
-    mutationFn: (changes: Parameters<typeof adminApi.updateStaff>[1]) => adminApi.updateStaff(s.id, changes),
+    mutationFn: (changes: Parameters<typeof adminApi.updateStaff>[1]) =>
+      adminApi.updateStaff(s.id, changes),
     onSuccess: () => client.invalidateQueries({ queryKey: ["admin", "staff"] }),
   });
   return (
@@ -593,7 +765,9 @@ function StaffRow({ s, self }: { s: StaffMember; self: boolean }) {
       <td>
         <strong>{s.name ?? "-"}</strong>
         <small>{s.phone}</small>
-        {update.error && <small style={{ color: "#b42318" }}>{update.error.message}</small>}
+        {update.error && (
+          <small style={{ color: "#b42318" }}>{update.error.message}</small>
+        )}
       </td>
       <td>
         <select

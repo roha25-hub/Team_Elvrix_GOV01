@@ -21,6 +21,8 @@ import { allowed, actions, blockers, nextStep, type Decision } from "./model";
 import { DecisionDialog } from "./DecisionDialog";
 import { Priority } from "./QueueList";
 import { DueBadge } from "@/features/DueBadge";
+import { PhotoCheckNote } from "@/features/PhotoCheckNote";
+import { OlostepSource } from "@/features/OlostepSource";
 import { EvidenceViewer } from "@/components/EvidenceViewer";
 import { Reveal } from "@/components/Feedback";
 import { hasSamplePhoto } from "@/features/SamplePhoto";
@@ -55,7 +57,10 @@ function Comparison({ g }: { g: Grievance }) {
             <figure key={heading}>
               <h3>{heading}</h3>
               {src ? (
-                <EvidenceViewer alt={heading} src={src} />
+                <>
+                  <EvidenceViewer alt={heading} src={src} />
+                  {!after && <PhotoCheckNote g={g} />}
+                </>
               ) : illustrative ? (
                 <EvidenceViewer alt={heading} sample={after} />
               ) : (
@@ -211,6 +216,7 @@ export function OfficerCase({ g }: { g: Grievance }) {
                   {g.confirmed ? "Ownership confirmed" : "Awaiting ownership"}
                   {g.contact ? " · " + g.contact : ""}
                 </small>
+                <OlostepSource g={g} />
               </div>
             </div>
             <p>

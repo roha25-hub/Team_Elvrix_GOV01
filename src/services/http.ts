@@ -240,6 +240,8 @@ const city = z.object({
   departments: z.number(),
   openCases: z.number(),
   unrouted: z.number(),
+  stage: z.enum(["website", "map", "read", "match", "contacts", "save"]).nullable(),
+  log: z.array(z.object({ stage: z.string().nullable(), message: z.string(), at: z.string() })),
 });
 const overview = z.object({
   totals: z.object({

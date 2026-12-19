@@ -67,7 +67,7 @@ async def overview() -> dict:
     async with get_pool().connection() as conn:
         cur = await conn.execute(
             """select j.id, j.name, j.city, j.state, j.website, j.import_status, j.import_error, j.ingested_at,
-                      j.import_credits, j.helpline, j.grievance_url, j.zones,
+                      j.import_credits, j.helpline, j.grievance_url, j.zones, j.import_stage, j.import_log,
                       (select count(*) from public.departments d where d.jurisdiction_id = j.id and d.active) as departments,
                       (select count(*) from public.incidents i where i.jurisdiction_id = j.id and i.status <> 'closed') as open_cases,
                       (select count(*) from public.incidents i where i.jurisdiction_id = j.id and i.department_id is null
@@ -93,6 +93,7 @@ async def overview() -> dict:
             "importedAt": c["ingested_at"].isoformat() if c["ingested_at"] else None,
             "credits": c["import_credits"], "helpline": c["helpline"], "grievanceUrl": c["grievance_url"],
             "zones": c["zones"], "departments": c["departments"], "openCases": c["open_cases"], "unrouted": c["unrouted"],
+            "stage": c["import_stage"], "log": c["import_log"][-12:],
         } for c in cities],
     }
 

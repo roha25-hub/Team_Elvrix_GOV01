@@ -15,6 +15,11 @@ From one citizen report, produce:
 - department_code: the best code from the provided department list, or "NONE" if none fits
 - routing_confidence: 0 to 1
 - routing_reason: one short sentence
+- photo_matches: if a photo is attached, does it show the problem described? yes | no
+  (e.g. a logo, screenshot, selfie, unrelated place or object) | unclear (too dark/blurry);
+  no_photo when none is attached
+- photo_shows: what the photo actually shows, max 12 words ("" when no photo)
+Base the category and work items on the TEXT; the photo only confirms it.
 Be factual. Do not invent details that are not in the report."""
 
 DUPLICATE = """You decide whether a new civic report describes an existing case.

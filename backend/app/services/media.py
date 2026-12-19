@@ -128,12 +128,17 @@ def to_data_url(data: bytes) -> str:
 
 async def store_photo(conn, data_url: str, uploaded_by: UUID | None) -> tuple[UUID, CleanImage]:
     image = clean_image(decode_data_url(data_url))
+    return await store_clean(conn, image, uploaded_by), image
+
+
+async def store_clean(conn, image: CleanImage, uploaded_by: UUID | None) -> UUID:
+    """Saves an already-cleaned image (used when the agent checked it before saving anything)."""
     cur = await conn.execute(
         """insert into public.media (sha256, phash, mime, width, height, bytes, uploaded_by)
            values (%s, %s, 'image/jpeg', %s, %s, %s, %s) returning id""",
         (image.sha256, image.phash, image.width, image.height, image.data, uploaded_by),
     )
-    return (await cur.fetchone())["id"], image
+    return (await cur.fetchone())["id"]
 
 
 async def load_photos(conn, ids: set[UUID]) -> dict[UUID, str]:

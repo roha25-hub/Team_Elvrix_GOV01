@@ -21,6 +21,7 @@ from app.agents.handover import write_handover
 from app.agents.recorder import add_event, save_steps, step
 from app.core.security import CurrentUser
 from app.db.pool import get_pool
+from app.services.assignment import assign_officer
 from app.services.audit import record_audit
 from app.services.media import store_photo
 from app.services.notifications import notify_approvers, notify_department, notify_reporters
@@ -94,6 +95,7 @@ async def perform(user: CurrentUser, ref: str, action: OfficerActionIn, client_i
                           d.name as department_name,
                           (select count(*) from public.case_events ce where ce.incident_id = i.id) as revision,
                           (select r.photo_id from public.reports r where r.incident_id = i.id and r.photo_id is not null
+                             and r.photo_check is distinct from 'mismatch'
                              order by r.created_at limit 1) as report_photo_id,
                           (select ev.verdict::text from public.evidence ev where ev.incident_id = i.id
                              order by ev.submitted_at desc limit 1) as last_verdict
@@ -197,8 +199,9 @@ async def _transfer(conn, user, case, action, note):
     await add_event(conn, case["id"], "Official",
                     _with_note(f"Transferred from {case['department_name'] or 'unassigned'} to {target['name']}.", note), user.id)
     await add_event(conn, case["id"], "Agent", f"Hand-over note for {target['name']}: {handover['summary']}")
-    await notify_department(conn, target["id"], case["id"], f"Case {case['ref']} transferred to you",
-                            f"From {case['department_name'] or 'unassigned'}: {note}. A hand-over note is attached.")
+    if await assign_officer(conn, case["id"], target["id"]) is None:
+        await notify_department(conn, target["id"], case["id"], f"Case {case['ref']} transferred to you",
+                                f"From {case['department_name'] or 'unassigned'}: {note}. A hand-over note is attached.")
     await notify_reporters(conn, case["id"], f"{case['ref']}: moved to {target['name']}",
                            f"Your case was passed to {target['name']}, which is responsible for this work.")
     await save_steps(conn, case["id"], [

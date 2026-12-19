@@ -2,12 +2,13 @@
 
 from pydantic import BaseModel, Field
 
-from app.agents.intake import run_intake
+from app.agents.intake import ReportRejected, run_intake
 from app.agents.recorder import add_event, save_steps, step
 from app.core.categories import SLA_HOURS_BY_SEVERITY
 from app.core.security import CurrentUser
 from app.db.pool import get_pool
 from app.schemas.grievance import Category
+from app.services.audit import record_audit
 from app.services.case_actions import ActionError
 from app.services.media import clean_image, decode_data_url, store_photo
 from app.services.notifications import notify_approvers, notify_department
@@ -29,10 +30,14 @@ class DisputeIn(BaseModel):
 async def submit_report(user: CurrentUser, body: ReportIn) -> dict:
     if body.photo:
         clean_image(decode_data_url(body.photo))  # reject a bad photo before any AI work
-    return await run_intake(
-        user_id=user.id, title=body.title.strip(), description=body.description.strip(),
-        category=body.category, location=body.location.strip(), photo=body.photo,
-    )
+    try:
+        return await run_intake(
+            user_id=user.id, title=body.title.strip(), description=body.description.strip(),
+            category=body.category, location=body.location.strip(), photo=body.photo,
+        )
+    except ReportRejected as exc:
+        await record_audit("Invalid input", f"Intake agent stopped a report: {exc}"[:1000], actor_id=user.id)
+        raise ActionError(str(exc), 422) from exc
 
 
 async def dispute(user: CurrentUser, ref: str, body: DisputeIn) -> None:

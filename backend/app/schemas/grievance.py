@@ -68,6 +68,17 @@ class DisputeOut(CamelModel):
     photo: str | None = None
 
 
+class DepartmentSource(CamelModel):
+    url: str
+    site: str
+    read_at: dt.datetime | None = None   # when Olostep last read the official website
+
+
+class PhotoCheck(CamelModel):
+    status: Literal["matches", "mismatch", "unclear"]
+    note: str | None = None
+
+
 class Grievance(CamelModel):
     id: str = Field(min_length=1)
     title: str = Field(min_length=1)
@@ -86,6 +97,8 @@ class Grievance(CamelModel):
     overdue: bool | None = None
     escalation: int | None = None           # 0 none, 1 approvers alerted, 2 admins alerted
     contact: str | None = None              # department phone, else the city helpline
+    photo_check: "PhotoCheck | None" = None  # does the citizen's photo show the problem?
+    department_source: DepartmentSource | None = None  # official page the department was read from (Olostep)
     execution: Execution | None = None
     audit_events: list[AuditEventOut] | None = None
     location: str = Field(min_length=1)

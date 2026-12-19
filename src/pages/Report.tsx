@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { categories, categoryHelp } from "@/utils/categories";
 import { LocationField } from "@/features/LocationField";
 import { PhotoField, usePhoto } from "@/features/PhotoField";
+import { AgentWorking } from "@/features/AgentWorking";
 import { Entrance } from "@/components/Feedback";
 import {
   ClipboardCheck,
@@ -172,12 +173,7 @@ export function Report() {
               {error}
             </p>
           )}
-          {action.isPending && !demo && (
-            <p role="status">
-              The agent is analysing your report and choosing the right
-              department…
-            </p>
-          )}
+          {action.isPending && !demo && <AgentWorking photo={!!photo.src} />}
           <button disabled={blocked} className="action">
             {action.isPending
               ? "Submitting…"

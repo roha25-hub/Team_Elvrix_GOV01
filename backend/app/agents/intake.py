@@ -1,7 +1,11 @@
 """Intake workflow (LangGraph):
 
-    intake -> classify -> dedupe --(same open incident)--> persist_link
-                                 \\--(new problem)-------> route -> ownership -> persist_new
+    intake -> classify --(photo does not show the problem)--> STOP (report refused, nothing saved)
+                       \\-> dedupe --(same open incident)--> persist_link
+                                  \\--(new problem)-------> route -> ownership -> persist_new
+
+A step that fails stops the workflow: a report whose photo does not show the problem is
+returned to the citizen to fix, and no later step (duplicates, routing, case) runs.
 
 Gemini calls per report: 1 (classification + routing together), plus 1 more only
 when a similar case exists nearby. Everything else is plain code.
@@ -20,8 +24,9 @@ from app.core.categories import CATEGORIES, SLA_HOURS_BY_SEVERITY
 from app.db.pool import get_pool
 from app.services.directory import ensure_jurisdiction, schedule_import
 from app.services.geo import locate
-from app.services.llm import LLMUnavailable, get_gateway
-from app.services.media import store_photo
+from app.services.assignment import assign_officer
+from app.services.llm import ImageInput, LLMUnavailable, get_gateway
+from app.services.media import CleanImage, clean_image, decode_data_url, store_clean
 from app.services.notifications import notify_department, notify_reporters, notify_users
 from app.services.privacy import redact
 
@@ -67,7 +72,12 @@ class IntakeState(TypedDict, total=False):
     jurisdiction: dict | None
     departments: list[dict]
     photo_id: UUID | None
+    image: CleanImage | None
     phash: str | None
+    photo_bytes: bytes | None
+    photo_check: str | None
+    photo_note: str | None
+    rejected: str | None
     triage: dict
     match: dict | None
     department: dict | None
@@ -103,27 +113,26 @@ async def intake(state: IntakeState) -> dict:
         departments: list[dict] = []
         if jurisdiction:
             cur = await conn.execute(
-                """select id, code, name, categories::text[] as categories, sla_hours
+                """select id, code, name, categories::text[] as categories, sla_hours, origin
                    from public.departments where jurisdiction_id = %s and active order by name""",
                 (jurisdiction["id"],))
             departments = await cur.fetchall()
-        photo_id = phash = None
-        if state.get("photo"):
-            photo_id, image = await store_photo(conn, state["photo"], state["user_id"])
-            phash = image.phash
+        # The photo is cleaned now but only SAVED once every check has passed.
+        image = clean_image(decode_data_url(state["photo"])) if state.get("photo") else None
+        phash, photo_bytes = (image.phash, image.data) if image else (None, None)
 
     where = f"{place.city or 'unknown city'} ({place.lat:.5f}, {place.lon:.5f})" if place else "address could not be placed on the map"
     authority = jurisdiction["name"] if jurisdiction else "no department directory for this area yet"
     steps.append(step(
         "intake", "Completed" if place else "Uncertain",
         f"Report received from a verified citizen. Location: {where}. Authority: {authority}.",
-        tool="OpenStreetMap geocoder", evidence="Photo attached" if photo_id else "No photo attached",
+        tool="OpenStreetMap geocoder", evidence="Photo attached" if image else "No photo attached",
     ))
     return {
         "redacted": redact(state["description"]),
         "lat": place.lat if place else None, "lon": place.lon if place else None,
         "jurisdiction": jurisdiction, "departments": departments, "start_import": start_import,
-        "photo_id": photo_id, "phash": phash, "steps": steps,
+        "image": image, "phash": phash, "photo_bytes": photo_bytes, "steps": steps,
     }
 
 
@@ -135,9 +144,15 @@ async def classify(state: IntakeState) -> dict:
     task = (f"Citizen-selected category: {state['category_hint']}\nDepartments:\n{departments}\n\n"
             "Analyse this citizen report:")
     untrusted = f"Title: {state['title']}\nLocation: {state['location_text']}\nDescription: {state['redacted']}"
+    photo = state.get("photo_bytes")
+    if photo:
+        task = "A photo from the citizen is attached.\n" + task
+    photo_check = photo_note = None
     try:
+        # One call does text triage AND checks the photo (no extra quota for the photo check).
         result = await get_gateway().generate_json(
-            purpose="triage", system=prompts.TRIAGE, task=task, untrusted=untrusted, schema=Triage)
+            purpose="triage", system=prompts.TRIAGE, task=task, untrusted=untrusted, schema=Triage,
+            images=[ImageInput(photo, "image/jpeg")] if photo else ())
         work = [w.strip()[:120] for w in result.work_items if w and w.strip()][:4] or [state["title"][:120]]
         triage = {
             "category": result.category, "sub_issue": result.sub_issue.strip()[:80] or state["title"][:80],
@@ -154,6 +169,19 @@ async def classify(state: IntakeState) -> dict:
             f"{len(work)} work item(s): {'; '.join(work)}.",
             tool="Gemini",
         ))
+        if photo:
+            shows = result.photo_shows.strip()[:120] or "something else"
+            if result.photo_matches == "no":
+                # STOP: no duplicate check, no routing, no case. The citizen fixes the photo first.
+                return {"triage": triage, "steps": steps, "photo_check": "mismatch",
+                        "rejected": f"Your photo doesn't show the problem you described (it shows {shows}). "
+                                    "Attach a photo of the actual problem, or remove the photo to submit without one."}
+            elif result.photo_matches == "unclear":
+                photo_check, photo_note = "unclear", f"Photo is unclear ({shows}); an officer should confirm on site."
+                steps.append(step("intake", "Uncertain", photo_note, tool="Gemini vision", evidence="Photo check: unclear"))
+            else:
+                photo_check, photo_note = "matches", f"Photo matches the report: {shows}."
+                steps.append(step("intake", "Completed", photo_note, tool="Gemini vision", evidence="Photo check: matches"))
     except LLMUnavailable as exc:
         triage = {
             "category": state["category_hint"], "sub_issue": state["title"][:80], "severity": "medium",
@@ -165,7 +193,7 @@ async def classify(state: IntakeState) -> dict:
             "AI classification unavailable; kept the citizen's category. An officer should check the priority.",
             tool="Gemini", retry=str(exc)[:200],
         ))
-    return {"triage": triage, "steps": steps}
+    return {"triage": triage, "steps": steps, "photo_check": photo_check, "photo_note": photo_note, "rejected": None}
 
 
 async def dedupe(state: IntakeState) -> dict:
@@ -257,7 +285,10 @@ async def route(state: IntakeState) -> dict:
     else:
         chosen, outcome = None, ("Uncertain", "No department matches this category. Needs manual routing.")
         note = "Assign a department manually."
-    steps.append(step("routing", outcome[0], outcome[1], tool="Gemini + routing rules" if triage["ok"] else "Routing rules"))
+    official = any(d.get("origin") == "olostep" for d in departments)
+    source = " (from the city's official website, read with Olostep)" if official else ""
+    steps.append(step("routing", outcome[0], outcome[1] + source if chosen else outcome[1],
+                      tool=("Gemini + " if triage["ok"] else "") + ("official directory via Olostep" if official else "routing rules")))
     return {"department": chosen, "routing_note": note, "steps": steps}
 
 
@@ -304,12 +335,14 @@ async def persist_new(state: IntakeState) -> dict:
                 await conn.execute("update public.incidents set reopening_requested = true, version = version + 1 where id = %s", (match["id"],))
                 await add_event(conn, match["id"], "Agent",
                                 f"New report {incident['ref']} suggests this issue persists. Reopening recommended for official review.")
+            assignee = await assign_officer(conn, incident["id"], department["id"]) if department else None
             await save_steps(conn, incident["id"], state["steps"])
             await notify_reporters(conn, incident["id"], f"Report received: {incident['ref']}",
                                    f"Your report \"{state['title'][:60]}\" was {routed}.", sms=True)
-            await notify_department(conn, department["id"] if department else None, incident["id"],
-                                    f"New case {incident['ref']}" if department else f"Case {incident['ref']} needs routing",
-                                    f"{triage['sub_issue']} at {state['location_text'][:80]} ({triage['severity']} priority).")
+            if assignee is None:  # the assigned officer already got "assigned to you"
+                await notify_department(conn, department["id"] if department else None, incident["id"],
+                                        f"New case {incident['ref']}" if department else f"Case {incident['ref']} needs routing",
+                                        f"{triage['sub_issue']} at {state['location_text'][:80]} ({triage['severity']} priority).")
     return {"result_ref": incident["ref"], "linked": False}
 
 
@@ -336,19 +369,27 @@ async def persist_link(state: IntakeState) -> dict:
 
 
 async def _insert_report(conn, state: IntakeState, incident_id: UUID, link_reason: str | None) -> None:
+    photo_id = await store_clean(conn, state["image"], state["user_id"]) if state.get("image") else None
     await conn.execute(
         f"""insert into public.reports (incident_id, reporter_id, title, description, description_redacted,
-                                        category_hint, location_text, location, photo_id, photo_phash, link_reason)
+                                        category_hint, location_text, location, photo_id, photo_phash, link_reason,
+                                        photo_check, photo_note)
             values (%(incident_id)s, %(user_id)s, %(title)s, %(description)s, %(redacted)s,
-                    %(hint)s::public.issue_category, %(location_text)s, {_POINT}, %(photo_id)s, %(phash)s, %(reason)s)""",
+                    %(hint)s::public.issue_category, %(location_text)s, {_POINT}, %(photo_id)s, %(phash)s, %(reason)s,
+                    %(photo_check)s, %(photo_note)s)""",
         {"lat": state.get("lat"), "lon": state.get("lon"), "incident_id": incident_id, "user_id": state["user_id"],
          "title": state["title"][:160], "description": state["description"][:4000], "redacted": state["redacted"][:4000],
          "hint": state["category_hint"], "location_text": state["location_text"][:300],
-         "photo_id": state.get("photo_id"), "phash": state.get("phash"), "reason": link_reason},
+         "photo_id": photo_id, "phash": state.get("phash"), "reason": link_reason,
+         "photo_check": state.get("photo_check"), "photo_note": state.get("photo_note")},
     )
 
 
 # ------------------------------------------------------------------ graph
+
+def _after_classify(state: IntakeState) -> str:
+    return "stop" if state.get("rejected") else "continue"
+
 
 def _after_dedupe(state: IntakeState) -> str:
     match = state.get("match")
@@ -366,7 +407,7 @@ def _build():
     graph.add_node("persist_link", persist_link)
     graph.add_edge(START, "intake")
     graph.add_edge("intake", "classify")
-    graph.add_edge("classify", "dedupe")
+    graph.add_conditional_edges("classify", _after_classify, {"stop": END, "continue": "dedupe"})
     graph.add_conditional_edges("dedupe", _after_dedupe, {"link": "persist_link", "new": "route"})
     graph.add_edge("route", "ownership")
     graph.add_edge("ownership", "persist_new")
@@ -378,11 +419,17 @@ def _build():
 intake_graph = _build()
 
 
+class ReportRejected(Exception):
+    """The intake agent stopped the report (e.g. the photo does not show the problem)."""
+
+
 async def run_intake(*, user_id: UUID, title: str, description: str, category: str, location: str, photo: str | None) -> dict:
     final = await intake_graph.ainvoke({
         "user_id": user_id, "title": title, "description": description, "category_hint": category,
         "location_text": location, "photo": photo, "steps": [],
     })
+    if final.get("rejected"):
+        raise ReportRejected(final["rejected"])
     if final.get("start_import") and final.get("jurisdiction"):
         schedule_import(final["jurisdiction"]["id"])  # after the case is saved; runs in the background
     return {"ref": final["result_ref"], "linked": final.get("linked", False)}
