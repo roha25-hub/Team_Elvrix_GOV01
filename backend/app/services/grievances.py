@@ -94,11 +94,19 @@ def to_grievance(row: dict, workspace: Workspace, photos: dict[UUID, str] | None
         data["escalation"] = row.get("escalation_level") or 0
     if row.get("contact_phone"):
         data["contact"] = row["contact_phone"]
+    if row.get("department_origin") == "olostep" and row.get("department_source"):
+        from urllib.parse import urlsplit
+        data["department_source"] = {"url": row["department_source"],
+                                     "site": (urlsplit(row["department_source"]).hostname or "").removeprefix("www."),
+                                     "read_at": row.get("directory_read_at")}
     if row.get("lat") is not None and row.get("lon") is not None:
         data["coordinates"] = (row["lat"], row["lon"])
     report_photo = photos.get(_uuid(row.get("report_photo_id")))
     if report_photo:
         data["photo"] = report_photo
+        check = row.get("photo_check") or {}
+        if check.get("status"):
+            data["photo_check"] = {"status": check["status"], "note": check.get("note")}
     if row.get("history"):
         data["history"] = [
             {"date": _parse_ts(e["at"]).date(), "actor": e["actor"], "message": e["message"]} for e in row["history"]

@@ -22,7 +22,9 @@ export function DueBadge({
       <span className="due-badge" data-overdue="true">
         <AlarmClock size={14} aria-hidden />
         {compact ? "Overdue" : "Overdue since " + due}
-        {!compact && (g.escalation ?? 0) > 0 && " · escalated to senior officials"}
+        {!compact &&
+          (g.escalation ?? 0) > 0 &&
+          " · escalated to senior officials"}
       </span>
     );
   return (

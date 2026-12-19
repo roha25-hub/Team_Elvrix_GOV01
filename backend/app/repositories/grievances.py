@@ -14,6 +14,7 @@ select
   i.status::text as status, i.ownership_confirmed, i.location_text, i.agent_recommendation,
   i.reopening_requested, i.created_at, i.updated_at, i.assignee_id, i.approved_by, i.department_id,
   i.due_at, i.escalation_level, coalesce(d.contact_phone, j.helpline) as contact_phone,
+  d.origin as department_origin, d.source_url as department_source, j.ingested_at as directory_read_at,
   extensions.st_y(i.location::extensions.geometry) as lat,
   extensions.st_x(i.location::extensions.geometry) as lon,
   d.name as department_name,
@@ -23,6 +24,8 @@ select
      where r.incident_id = i.id order by r.created_at limit 1) as description,
   (select r.photo_id from public.reports r
      where r.incident_id = i.id and r.photo_id is not null order by r.created_at limit 1) as report_photo_id,
+  (select json_build_object('status', r.photo_check, 'note', r.photo_note) from public.reports r
+     where r.incident_id = i.id and r.photo_id is not null order by r.created_at limit 1) as photo_check,
   coalesce((select json_agg(json_build_object('d', s.description, 's', s.status) order by s.created_at)
      from public.scope_items s where s.incident_id = i.id), '[]'::json) as scope,
   (select row_to_json(e) from (

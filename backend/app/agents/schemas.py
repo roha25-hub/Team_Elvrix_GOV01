@@ -17,6 +17,8 @@ class Triage(BaseModel):
     department_code: str
     routing_confidence: float
     routing_reason: str
+    photo_matches: Literal["yes", "no", "unclear", "no_photo"]
+    photo_shows: str
 
 
 class DuplicateVerdict(BaseModel):

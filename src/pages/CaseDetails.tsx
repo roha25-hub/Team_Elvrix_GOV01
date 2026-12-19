@@ -17,6 +17,8 @@ import { PhotoField, usePhoto } from "@/features/PhotoField";
 import type { Grievance } from "@/types/grievance";
 import { categories, canDispute, formatDate } from "@/utils/categories";
 import { DueBadge } from "@/features/DueBadge";
+import { PhotoCheckNote } from "@/features/PhotoCheckNote";
+import { OlostepSource } from "@/features/OlostepSource";
 import "@/styles/realworld.css";
 import { Progress } from "@/features/Progress";
 import { EvidenceViewer } from "@/components/EvidenceViewer";
@@ -130,6 +132,7 @@ function CaseView({ g }: { g: Grievance }) {
                     ? "Ownership confirmed"
                     : "Ownership confirmation pending"}
                 </p>
+                <OlostepSource g={g} />
               </div>
             </div>
             <h3>Outstanding work</h3>
@@ -211,6 +214,7 @@ function CaseView({ g }: { g: Grievance }) {
                         alt="Original report evidence"
                       />
                       <figcaption>Original report</figcaption>
+                      <PhotoCheckNote g={g} />
                     </figure>
                   )}
                   {g.resolution?.photo && (

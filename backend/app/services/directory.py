@@ -31,6 +31,7 @@ from app.core.categories import CATEGORIES, Category, category_guide, guess_cate
 from app.core.config import get_settings
 from app.db.pool import get_pool
 from app.services.llm import LLMUnavailable, get_gateway
+from app.services.assignment import assign_officer
 from app.services.notifications import notify_department, notify_users
 from app.services.olostep import DisallowedUrl, OlostepError, ensure_allowed_url, get_olostep
 from app.services.olostep.client import credit_meter
@@ -144,7 +145,8 @@ async def run_import(jurisdiction_id: UUID) -> None:
     try:
         async with get_pool().connection() as conn:
             cur = await conn.execute(
-                """update public.jurisdictions set import_status = 'running', import_error = null
+                """update public.jurisdictions set import_status = 'running', import_error = null,
+                          import_stage = 'website', import_log = '[]'::jsonb
                    where id = %s returning id, city, state, website, requested_by""", (jurisdiction_id,))
             j = await cur.fetchone()
         if j is None:
@@ -166,19 +168,41 @@ async def run_import(jurisdiction_id: UUID) -> None:
         _running.discard(jurisdiction_id)
 
 
+async def progress(jurisdiction_id: UUID, stage: str | None, message: str) -> None:
+    """Live progress for the admin console: current stage + a log line. Never fails the import."""
+    try:
+        async with get_pool().connection() as conn:
+            await conn.execute(
+                """update public.jurisdictions set import_stage = coalesce(%s, import_stage),
+                          import_log = import_log || jsonb_build_array(jsonb_build_object('stage', %s::text, 'message', %s::text, 'at', now()))
+                   where id = %s""", (stage, stage, message[:300], jurisdiction_id))
+    except Exception:
+        logger.debug("Could not record import progress", exc_info=True)
+
+
 async def _collect(j: dict) -> dict:
     olostep = get_olostep()
-    website = j["website"] or await find_website(j["city"], j["state"])
+    jid = j["id"]
+    if j["website"]:
+        website = j["website"]
+        await progress(jid, "website", f"Using the official website given by the admin: {website}")
+    else:
+        await progress(jid, "website", f"Asking Olostep which website belongs to {j['city']}'s municipal body…")
+        website = await find_website(j["city"], j["state"])
+        await progress(jid, "website", f"Olostep found the official website: {website}")
     website = ensure_allowed_url(website, olostep.allowed_domains)
     root = f"{urlsplit(website).scheme}://{urlsplit(website).netloc}/"
 
     # 1. Find the page that lists departments: the site map if there is one.
+    await progress(jid, "map", f"Olostep is mapping {urlsplit(root).hostname}…")
     try:
         urls = await olostep.map(root, search_query="site map departments", top_n=40)
     except OlostepError:
         urls = []
     index = next((u for u in urls if re.search(r"site-?map(?!\.xml)", u.lower()) and not u.lower().endswith((".xml", ".pdf"))), None)
     pages = [index, root] if index else [root]
+    await progress(jid, "map", f"Olostep mapped {len(urls)} pages; "
+                               + (f"site map found: {index}" if index else "no site map, reading the home page"))
 
     links: list[tuple[str, str]] = []
     lines: list[str] = []
@@ -191,6 +215,7 @@ async def _collect(j: dict) -> dict:
                 raise
             continue
         page_links, page_lines = compact_page(markdown, page, start=len(links))
+        await progress(jid, "read", f"Olostep read {page}: {len(page_links)} official links")
         links += page_links
         lines += page_lines
         helpline = helpline or _first(_TOLL_FREE, markdown)
@@ -199,10 +224,14 @@ async def _collect(j: dict) -> dict:
     if len(links) < 15:
         # Sites built with JavaScript (or that block robots) give almost nothing to read.
         # Ask Olostep's web-answer engine instead, and keep only official URLs.
+        await progress(jid, "read", "The site is built with JavaScript and cannot be read directly; "
+                                    "searching inside the official site with Olostep…")
         links, lines = await _discover_departments(j["city"], j["state"], root)
+        await progress(jid, "read", f"Olostep search and web answer found {len(links)} department pages")
     if not links:
         raise ImportFailed("The official website could not be read (no departments found).")
 
+    await progress(jid, "match", "Gemini is matching each department to the complaint types it handles…")
     extract = await _understand(lines, links, j["city"])
     departments, seen = [], set()
     for d in extract["departments"]:
@@ -211,11 +240,31 @@ async def _collect(j: dict) -> dict:
         seen.add(d["name"].lower())
         departments.append({**d, "url": links[d["link"] - 1][1]})
     departments = departments[:MAX_DEPARTMENTS]
+    if sum(1 for d in departments if d["categories"]) < 4 and len(links) >= 15:
+        # The page was readable but is not a department list (e.g. a news-heavy home page):
+        # look deeper with Olostep and merge what it finds.
+        await progress(jid, "read", f"Only {len(departments)} department(s) on that page; "
+                                    "searching inside the official site with Olostep…")
+        more_links, more_lines = await _discover_departments(j["city"], j["state"], root)
+        if more_links:
+            await progress(jid, "match", "Gemini is matching the departments Olostep found…")
+            more = await _understand(more_lines, more_links, j["city"])
+            for d in more["departments"]:
+                if 1 <= d["link"] <= len(more_links) and d["name"].lower() not in seen:
+                    seen.add(d["name"].lower())
+                    departments.append({**d, "url": more_links[d["link"] - 1][1]})
+            departments = departments[:MAX_DEPARTMENTS]
     if not departments:
         raise ImportFailed("No departments were found on the official website.")
 
     fill_category_gaps(departments)
+    handles = sum(1 for d in departments if d["categories"])
+    await progress(jid, "match", f"{len(departments)} departments found; {handles} handle citizen complaints")
+    await progress(jid, "contacts", "Olostep is reading department pages for phone numbers and e-mails…")
     head_office = await _add_contacts(departments)
+    found = sum(1 for d in departments if d.get("phone") or d.get("email"))
+    await progress(jid, "contacts", f"Contacts found for {found} department(s)")
+    await progress(jid, "save", "Saving the directory and routing any waiting cases…")
     helpline = helpline or head_office
     zones = [{"name": z["name"][:80], "url": links[z["link"] - 1][1]}
              for z in extract["zones"] if 1 <= z["link"] <= len(links)][:20]
@@ -524,12 +573,17 @@ async def _save(j: dict, result: dict, credits: int) -> None:
                      d.get("email"), d.get("phone"), d["url"]))
             await conn.execute(
                 """update public.jurisdictions set name = %s, website = %s, zones = %s, grievance_url = %s,
-                          helpline = coalesce(%s, helpline), import_status = 'ready', import_error = null,
+                          helpline = coalesce(%s, helpline), import_status = 'ready', import_error = null, import_stage = null,
                           ingested_at = now(), import_credits = coalesce(import_credits, 0) + %s
                    where id = %s""",
                 (result["authority"], result["website"], Jsonb(result["zones"]), result["grievance_url"],
                  result["helpline"], credits, j["id"]))
             routed = await reroute_unassigned(conn, j["id"])
+            await conn.execute(
+                """update public.jurisdictions set import_log = import_log || jsonb_build_array(jsonb_build_object(
+                     'stage', 'save', 'message', %s::text, 'at', now())) where id = %s""",
+                (f"Done: {len(result['departments'])} departments saved, {routed} waiting case(s) routed, "
+                 f"{credits} Olostep credits used.", j["id"]))
             handled = sum(1 for d in result["departments"] if d["categories"])
             if j.get("requested_by"):
                 await notify_users(conn, [j["requested_by"]], None, f"{j['city']} directory imported",
@@ -541,7 +595,7 @@ async def _save(j: dict, result: dict, credits: int) -> None:
 async def _fail(j: dict, message: str, credits: int) -> None:
     async with get_pool().connection() as conn:
         await conn.execute(
-            """update public.jurisdictions set import_status = 'failed', import_error = %s,
+            """update public.jurisdictions set import_status = 'failed', import_error = %s, import_stage = null,
                       import_credits = coalesce(import_credits, 0) + %s where id = %s""",
             (message[:500], credits, j["id"]))
         if j.get("requested_by"):
@@ -576,6 +630,8 @@ async def reroute_unassigned(conn, jurisdiction_id: UUID) -> int:
                  tool="Olostep directory"),
             step("ownership", "Pending", f"Waiting for {match['name']} to accept ownership."),
         ])
-        await notify_department(conn, match["id"], case["id"], f"New case {case['ref']}", f"A {label.lower()} case was routed to your department.")
+        if await assign_officer(conn, case["id"], match["id"]) is None:
+            await notify_department(conn, match["id"], case["id"], f"New case {case['ref']}",
+                                    f"A {label.lower()} case was routed to your department.")
         routed += 1
     return routed

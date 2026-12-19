@@ -30,6 +30,30 @@ Staff accounts are created in the Admin console (or `scripts/create_staff.py`); 
 | **Accountability** | Department contact or city helpline shown on every case; admin actions in the audit log. |
 | **Privacy (DPDP Act 2023)** | Citizens can download their data and delete their account; reports stay on the public record without their name. |
 
+## Where Olostep is used (and where you can see it)
+
+| Where | What Olostep does | Where it shows in the app |
+| --- | --- | --- |
+| **Finding a city's official website** | *Answers* endpoint: "which website belongs to this city's municipal body?" (only `.gov.in` / `.nic.in` accepted); *Search* as fallback | Admin console → Cities: live import steps + log |
+| **Mapping the website** | *Maps* endpoint lists the site's pages and finds its site map | same |
+| **Reading departments** | *Scrapes* the site map (from India: many government sites block foreign visitors); for JavaScript-built sites, *Search* inside the official domain + *Answers* | same, then the department table with a source link per department |
+| **Department contacts** | *Scrapes* each citizen-facing department page; phone/e-mail picked out by code | Department table; phone on every case page |
+| **Routing every complaint** | The agent routes only to departments from that official directory | Case pages: "Verified on nmcnagpur.gov.in · read by Olostep"; Command Center routing step: "official directory via Olostep"; report form: "Finding the responsible department · official directory read by Olostep" |
+| **New cities automatically** | The first report from an unknown city starts an import in the background | Admin console (live), and the case is routed when it finishes |
+
+Every Olostep response is cached for a week (`olostep_cache`), so repeats cost nothing. Typical cost: 10–60 credits per city, once.
+
+## Testing on a phone
+
+Phones on the same Wi-Fi can open the dev site. Location ("Use current location", officer GPS on evidence) only
+works on secure pages, so start a second, https dev server:
+
+```powershell
+$env:DEV_HTTPS="1"; npx vite --host 0.0.0.0 --port 5174     # then open https://<laptop-wifi-ip>:5174 on the phone
+```
+
+The certificate is self-made, so the phone warns once ("Advanced → Proceed"). Add the address to `CORS_ORIGINS` in `backend/.env`.
+
 ## Folder map
 
 ```

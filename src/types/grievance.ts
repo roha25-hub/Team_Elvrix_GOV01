@@ -44,6 +44,21 @@ export const grievance = z
     escalation: z.number().int().min(0).max(3).optional(),
     /** Department phone, or the city helpline. */
     contact: z.string().optional(),
+    /** Official web page the department was read from with Olostep. */
+    departmentSource: z
+      .object({
+        url: z.string(),
+        site: z.string(),
+        readAt: z.iso.datetime({ offset: true }).nullable().optional(),
+      })
+      .optional(),
+    /** The agent's check: does the citizen's photo show the reported problem? */
+    photoCheck: z
+      .object({
+        status: z.enum(["matches", "mismatch", "unclear"]),
+        note: z.string().nullable().optional(),
+      })
+      .optional(),
     auditEvents: z.array(auditEvent).optional(),
     location: z.string().min(1),
     category: z.enum([
