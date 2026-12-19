@@ -21,9 +21,14 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
+        // Large shared libraries get their own files: smaller first download, better caching.
         manualChunks: {
           react: ["react", "react-dom", "react-router"],
           validation: ["zod"],
+          motion: ["motion"],
+          data: ["@tanstack/react-query"],
+          dialog: ["@radix-ui/react-dialog"],
+          icons: ["lucide-react"],
         },
       },
     },

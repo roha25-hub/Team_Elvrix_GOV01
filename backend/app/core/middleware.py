@@ -1,6 +1,7 @@
 """Plain ASGI middleware: security headers on every response, and a hard cap on
 request body size (blocks oversized uploads before they reach our code)."""
 
+import logging
 from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -64,6 +65,39 @@ class OriginCheckMiddleware:
                 await send({"type": "http.response.body", "body": body})
                 return
         await self.app(scope, receive, send)
+
+
+class RetryReadsOnDroppedConnection:
+    """If the database drops a connection in the middle of a READ request (GET/HEAD), run the
+    request once more on a fresh connection instead of showing the user an error.
+    Reads change nothing, so repeating them is safe. Writes are never repeated here."""
+
+    SAFE = {"GET", "HEAD"}
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["method"] not in self.SAFE:
+            await self.app(scope, receive, send)
+            return
+        import psycopg  # local import: keeps the middleware module light
+
+        started = False
+
+        async def tracking_send(message) -> None:
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, tracking_send)
+        except psycopg.OperationalError:
+            if started:
+                raise
+            logging.getLogger(__name__).info("Database connection dropped during %s; retried once", scope["path"])
+            await self.app(scope, receive, send)
 
 
 class _BodyTooLarge(Exception):
