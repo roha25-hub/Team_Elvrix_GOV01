@@ -1,0 +1,25 @@
+# Render Blueprint for the CivicResolve website (the backend service is managed separately).
+# The website forwards /api/* to the backend, so the browser sees one site and the
+# HttpOnly session cookie keeps working.
+services:
+  - type: web
+    runtime: static
+    name: civicresolve-web
+    branch: feature/snap-watchdog-departments
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    pullRequestPreviewsEnabled: false
+    envVars:
+      - key: NODE_VERSION
+        value: "22.16.0"
+    routes:
+      - type: rewrite
+        source: /api/*
+        destination: https://civicresolve-api-q173.onrender.com/api/*
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /assets/*
+        name: Cache-Control
+        value: public, max-age=31536000, immutable
