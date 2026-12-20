@@ -45,7 +45,8 @@ def _send_sync(to: str, subject: str, text: str, html: str) -> None:
     msg.set_content(text)
     msg.add_alternative(html, subtype="html")
     context = ssl.create_default_context()
-    password = s.smtp_password.get_secret_value() if s.smtp_password else ""
+    # Gmail shows app passwords as "abcd efgh ijkl mnop"; the spaces are not part of it.
+    password = s.smtp_password.get_secret_value().replace(" ", "") if s.smtp_password else ""
     if s.smtp_port == 465:
         with smtplib.SMTP_SSL(s.smtp_host, s.smtp_port, context=context, timeout=20) as server:
             server.login(s.smtp_user, password)
