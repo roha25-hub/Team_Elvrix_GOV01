@@ -2,8 +2,8 @@
 
 When a case reaches a department (new report, transfer, or routing after a city import),
 the agent assigns it to that department's active officer with the fewest open cases.
-Ownership acceptance stays a human decision: the officer still confirms the department
-is responsible. An official can re-assign with "Assign to me" at any time.
+Ownership is confirmed automatically from the official department directory, so no
+officer has to "accept" a case. An official can re-assign with "Assign to me" at any time.
 """
 
 from uuid import UUID
