@@ -7,6 +7,8 @@ Uses only the Python standard library; runs in a thread so the server never bloc
 
 import asyncio
 import logging
+
+import httpx
 import re
 import smtplib
 import ssl
@@ -58,6 +60,20 @@ def _send_sync(to: str, subject: str, text: str, html: str) -> None:
             server.send_message(msg)
 
 
+async def _send_relay(to: str, subject: str, text: str, html: str) -> None:
+    """POST to the Google Apps Script web app, which sends the mail from the Gmail account."""
+    s = get_settings()
+    payload = {"secret": s.mail_relay_secret.get_secret_value(), "to": to, "subject": subject, "text": text, "html": html}
+    async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
+        response = await client.post(s.mail_relay_url, json=payload)
+    try:
+        ok = response.status_code == 200 and response.json().get("ok") is True
+    except ValueError:
+        ok = False
+    if not ok:
+        raise MailError(f"Mail relay refused the message (HTTP {response.status_code})")
+
+
 async def send_code(to: str, code: str, minutes: int) -> None:
     text = (f"Your CivicResolve sign-in code is {code}.\n\nIt expires in {minutes} minutes. "
             "Never share this code with anyone, including CivicResolve staff.\n\n"
@@ -67,8 +83,13 @@ async def send_code(to: str, code: str, minutes: int) -> None:
             f"<p style='font-size:30px;font-weight:bold;letter-spacing:6px;margin:8px 0'>{code}</p>"
             f"<p>It expires in {minutes} minutes. Never share this code with anyone, including CivicResolve staff.</p>"
             f"<p style='color:#666;font-size:13px'>If you didn't ask for this code, you can ignore this email.</p></div>")
+    subject = f"{code} is your CivicResolve code"
+    s = get_settings()
     try:
-        await asyncio.to_thread(_send_sync, to, f"{code} is your CivicResolve code", text, html)
-    except (smtplib.SMTPException, OSError) as exc:
+        if s.mail_relay_url and s.mail_relay_secret:
+            await _send_relay(to, subject, text, html)
+        else:
+            await asyncio.to_thread(_send_sync, to, subject, text, html)
+    except (smtplib.SMTPException, OSError, httpx.HTTPError, MailError) as exc:
         logger.warning("Sign-in email could not be sent: %s", type(exc).__name__)
         raise MailError("We couldn't send the code by email. Try again in a minute.") from exc

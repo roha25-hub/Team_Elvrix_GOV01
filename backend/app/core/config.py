@@ -43,6 +43,10 @@ class Settings(BaseSettings):
     smtp_user: str | None = None
     smtp_password: SecretStr | None = None
     mail_from: str | None = None
+    # Hosts that block email ports (e.g. Render's free plan) send through a Google Apps Script
+    # relay on the same Gmail account instead: HTTPS only. See scripts/gmail_relay.gs.
+    mail_relay_url: str | None = None
+    mail_relay_secret: SecretStr | None = None
     notify_by_sms: bool = False                  # also text citizens when their case changes (costs SMS credit)
 
     # LLM: Gemini free tier only. Each model in the chain has its own free quota.
@@ -87,7 +91,7 @@ class Settings(BaseSettings):
 
     @property
     def email_otp_enabled(self) -> bool:
-        return bool(self.smtp_user and self.smtp_password)
+        return bool((self.smtp_user and self.smtp_password) or (self.mail_relay_url and self.mail_relay_secret))
 
     @property
     def show_dev_otp(self) -> bool:
