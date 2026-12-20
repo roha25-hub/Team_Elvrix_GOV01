@@ -3,6 +3,7 @@
 POST /reports                   citizen reports an issue (runs the intake agent)
 POST /reports/snap              AI Snap: photo only -> draft report (nothing saved)
 POST /reports/photo-check       report form: photo authenticity gate (nothing saved)
+POST /cases/{ref}/resolve-snap  officer: one repair photo -> agent writes and submits the resolution
 POST /cases/{ref}/dispute       citizen disputes a resolution
 POST /cases/{ref}/actions       officer / approver decision
 GET  /departments?case={ref}    departments a case can be transferred to
@@ -16,6 +17,7 @@ from app.core.ratelimit import limiter
 from app.core.security import CurrentUser, require_citizen, require_role
 from app.db.pool import get_pool
 from app.services.case_actions import OfficerActionIn, perform
+from app.agents.resolve_snap import resolve_with_photo
 from app.agents.snap import SnapRejected, analyse, check_only
 from app.services.audit import record_audit
 from app.services.citizen_actions import DisputeIn, ReportIn, dispute, submit_report
@@ -104,6 +106,26 @@ async def officer_action(request: Request, ref: CaseRef, body: OfficerActionIn,
     if case is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Case not found.")
     return case
+
+
+@router.post("/cases/{ref}/resolve-snap")
+@limiter.limit("20/hour")
+async def resolve_snap(request: Request, ref: CaseRef,
+                       lat: float | None = Query(default=None, ge=-90, le=90),
+                       lng: float | None = Query(default=None, ge=-180, le=180),
+                       user: CurrentUser = Depends(require_role("officer"))) -> dict:
+    """Officer "Snap the fix": the ORIGINAL repair photo -> the agent writes and submits the resolution."""
+    raw = await _read_photo(request)
+    try:
+        result = await resolve_with_photo(user, ref, raw, (lat, lng) if lat is not None and lng is not None else None,
+                                          request.client.host if request.client else None)
+    except InvalidImage as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    except SnapRejected as exc:
+        await _log_block(user, f"repair photo for {ref}", exc)
+        raise HTTPException(exc.status, str(exc)) from exc
+    case = await get_grievance(ref, "officer")
+    return {"result": result, "case": case}
 
 
 @router.get("/departments")

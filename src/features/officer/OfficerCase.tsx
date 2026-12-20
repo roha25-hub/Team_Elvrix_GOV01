@@ -19,6 +19,7 @@ import type { Grievance } from "@/types/grievance";
 import { formatDate } from "@/utils/categories";
 import { allowed, actions, blockers, nextStep, type Decision } from "./model";
 import { DecisionDialog } from "./DecisionDialog";
+import { ResolveSnap } from "./ResolveSnap";
 import { Priority } from "./QueueList";
 import { DueBadge } from "@/features/DueBadge";
 import { PhotoCheckNote } from "@/features/PhotoCheckNote";
@@ -240,6 +241,9 @@ export function OfficerCase({ g }: { g: Grievance }) {
               </ul>
             )}
             {g.approvedBy && <p>Approved by {g.approvedBy}</p>}
+            {!demo && choices.includes("propose") && (
+              <ResolveSnap key={g.id} caseId={g.id} />
+            )}
             {choices.length > 0 ? (
               <div className="ops-decisions">
                 {choices.map((type, i) => (

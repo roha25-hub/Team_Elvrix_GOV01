@@ -15,7 +15,7 @@ _LABEL: dict[str, str] = {
     "reported": "Reported",
     "checked": "Checked by the agent",
     "routed": "Sent to the department",
-    "accepted": "Department accepts",
+    "accepted": "Department responsible",
     "work": "Work on site",
     "proof": "Repair proof checked",
     "closed": "Official closes it",
@@ -96,8 +96,9 @@ def build_tracker(row: dict, now: dt.datetime | None = None) -> dict:
     confirmed = row["ownership_confirmed"]
     if department and confirmed:
         accepted_at = next((_ts(e["at"]) for e in reversed(history)
-                            if e["actor"] == "Department" and "accept" in e["message"].lower()), None)
-        stages["accepted"].update(state="done", at=accepted_at, detail=f"{department} accepted responsibility")
+                            if "accept" in e["message"].lower() or "confirmed as responsible" in e["message"].lower()), None)
+        stages["accepted"].update(state="done", at=accepted_at,
+                                  detail=f"{department} is responsible (confirmed from the official department directory)")
     elif department and status != "closed":
         stages["accepted"].update(state="current", detail=f"Waiting for {department} to accept the case")
         holder = {"who": department, "waiting_for": "to accept the case", "since": last_change}

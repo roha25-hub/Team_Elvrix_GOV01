@@ -176,6 +176,9 @@ export type CitizenAction =
         lat?: number;
         lng?: number;
         snapToken?: string;
+        /** The citizen's phone position: typed place names are searched near it. */
+        nearLat?: number;
+        nearLng?: number;
       };
     }
   | { type: "dispute"; id: string; input: NonNullable<Grievance["dispute"]> }

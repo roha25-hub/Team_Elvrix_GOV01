@@ -421,6 +421,43 @@ export type WatchdogOverview = z.infer<typeof watchdogOverview>;
 export type WatchdogFinding = z.infer<typeof watchdogFinding>;
 export type WatchdogRun = z.infer<typeof watchdogRun>;
 
+const resolveResult = z.object({
+  result: z.object({
+    ref: z.string(),
+    report: z.string(),
+    photoShows: z.string(),
+    covered: z.array(z.string()),
+    samePlace: z.string(),
+    locationSource: z.string(),
+  }),
+});
+export type ResolveResult = z.infer<typeof resolveResult>["result"];
+
+/** Officer "Snap the fix": the ORIGINAL repair photo; the agent writes and submits the report. */
+export async function resolveWithPhoto(
+  ref: string,
+  photo: Blob,
+  device?: [number, number],
+): Promise<ResolveResult> {
+  const query = device
+    ? "?lat=" + device[0].toFixed(6) + "&lng=" + device[1].toFixed(6)
+    : "";
+  const response = await fetch(
+    apiBase + "/cases/" + encodeURIComponent(ref) + "/resolve-snap" + query,
+    {
+      ...init,
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": photo.type || "image/jpeg",
+      },
+      body: photo,
+    },
+  );
+  if (!response.ok) throw await failure(response);
+  return resolveResult.parse(await response.json()).result;
+}
+
 export const watchdogApi = {
   async status(signal?: AbortSignal): Promise<WatchdogOverview> {
     return watchdogOverview.parse(await get("/watchdog", signal));

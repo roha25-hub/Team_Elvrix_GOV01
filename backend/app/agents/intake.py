@@ -67,6 +67,7 @@ class IntakeState(TypedDict, total=False):
     category_hint: str
     location_text: str
     coords: tuple[float, float] | None
+    near: tuple[float, float] | None
     snap_note: str | None
     photo: str | None
     redacted: str
@@ -100,7 +101,7 @@ async def intake(state: IntakeState) -> dict:
     if coords:
         place = await locate(f"{coords[0]}, {coords[1]}") or Place(coords[0], coords[1], None, None, state["location_text"])
     else:
-        place = await locate(state["location_text"])
+        place = await locate(state["location_text"], state.get("near"))
     async with get_pool().connection() as conn:
         jurisdiction = None
         if place and place.city:
@@ -310,7 +311,10 @@ async def ownership(state: IntakeState) -> dict:
     steps = list(state["steps"])
     department = state.get("department")
     if department:
-        steps.append(step("ownership", "Pending", f"Waiting for {department['name']} to accept ownership."))
+        steps.append(step("ownership", "Completed",
+                          f"Ownership confirmed automatically: {department['name']} handles this type of complaint "
+                          "according to the city's official department directory. An officer is assigned next.",
+                          tool="Official directory (Olostep) + routing rules"))
     else:
         steps.append(step("ownership", "Blocked", "Waiting for an official to assign a department."))
     return {"steps": steps}
@@ -324,17 +328,19 @@ async def persist_new(state: IntakeState) -> dict:
             cur = await conn.execute(
                 f"""insert into public.incidents
                       (title, summary, category, sub_issue, severity, status, jurisdiction_id, department_id,
-                       location_text, location, agent_recommendation, due_at)
+                       location_text, location, agent_recommendation, due_at, ownership_confirmed)
                     values (%(title)s, %(summary)s, %(category)s::public.issue_category, %(sub_issue)s,
-                            %(severity)s::public.severity, 'under_review', %(jurisdiction_id)s, %(department_id)s,
-                            %(location_text)s, {_POINT}, %(note)s, now() + make_interval(hours => %(sla)s))
+                            %(severity)s::public.severity, %(status)s::public.incident_status, %(jurisdiction_id)s, %(department_id)s,
+                            %(location_text)s, {_POINT}, %(note)s, now() + make_interval(hours => %(sla)s), %(owned)s)
                     returning id, ref""",
                 {**point, "title": state["title"][:160], "summary": triage["summary"], "category": triage["category"],
                  "sub_issue": triage["sub_issue"], "severity": triage["severity"],
                  "jurisdiction_id": state["jurisdiction"]["id"] if state.get("jurisdiction") else None,
                  "department_id": department["id"] if department else None,
                  "location_text": state["location_text"][:300], "note": state.get("routing_note"),
-                 "sla": (department or {}).get("sla_hours") or SLA_HOURS_BY_SEVERITY[triage["severity"]]},
+                 "sla": (department or {}).get("sla_hours") or SLA_HOURS_BY_SEVERITY[triage["severity"]],
+                 # Routed from the official directory: the department owns it at once (no manual "accept").
+                 "status": "in_progress" if department else "under_review", "owned": bool(department)},
             )
             incident = await cur.fetchone()
             await _insert_report(conn, state, incident["id"], link_reason=None)
@@ -345,6 +351,9 @@ async def persist_new(state: IntakeState) -> dict:
             routed = f"routed to {department['name']}" if department else "awaiting manual routing"
             await add_event(conn, incident["id"], "Agent",
                             f"Classified as {triage['sub_issue']} ({triage['severity']} priority) and {routed}.")
+            if department:
+                await add_event(conn, incident["id"], "Agent",
+                                f"{department['name']} confirmed as responsible from the official department directory.")
             if match and match["status"] == "closed":
                 await conn.execute("update public.incidents set reopening_requested = true, version = version + 1 where id = %s", (match["id"],))
                 await add_event(conn, match["id"], "Agent",
@@ -442,10 +451,11 @@ class ReportRejected(Exception):
 
 
 async def run_intake(*, user_id: UUID, title: str, description: str, category: str, location: str, photo: str | None,
-                     coords: tuple[float, float] | None = None, snap_note: str | None = None) -> dict:
+                     coords: tuple[float, float] | None = None, snap_note: str | None = None,
+                     near: tuple[float, float] | None = None) -> dict:
     final = await intake_graph.ainvoke({
         "user_id": user_id, "title": title, "description": description, "category_hint": category,
-        "location_text": location, "photo": photo, "steps": [], "coords": coords, "snap_note": snap_note,
+        "location_text": location, "photo": photo, "steps": [], "coords": coords, "snap_note": snap_note, "near": near,
     })
     if final.get("rejected"):
         raise ReportRejected(final["rejected"], final.get("rejected_evidence"))

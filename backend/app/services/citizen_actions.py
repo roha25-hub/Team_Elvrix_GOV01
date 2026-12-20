@@ -24,6 +24,9 @@ class ReportIn(BaseModel):
     lat: float | None = Field(default=None, ge=-90, le=90)
     lng: float | None = Field(default=None, ge=-180, le=180)
     snap_token: str | None = Field(default=None, alias="snapToken", max_length=2000)
+    # The citizen's phone position (a hint only): typed place names are searched near it first.
+    near_lat: float | None = Field(default=None, alias="nearLat", ge=-90, le=90)
+    near_lng: float | None = Field(default=None, alias="nearLng", ge=-180, le=180)
 
     model_config = {"populate_by_name": True}
 
@@ -48,6 +51,7 @@ async def submit_report(user: CurrentUser, body: ReportIn) -> dict:
             user_id=user.id, title=body.title.strip(), description=body.description.strip(),
             category=body.category, location=body.location.strip(), photo=body.photo,
             coords=coords, snap_note=snap.describe() if snap else None,
+            near=(body.near_lat, body.near_lng) if body.near_lat is not None and body.near_lng is not None else None,
         )
     except ReportRejected as exc:
         detail = f" [{exc.evidence}]" if exc.evidence else ""

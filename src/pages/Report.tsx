@@ -4,7 +4,7 @@ import { categories, categoryHelp } from "@/utils/categories";
 import { LocationField } from "@/features/LocationField";
 import { PhotoField, usePhoto } from "@/features/PhotoField";
 import { AgentWorking } from "@/features/AgentWorking";
-import { SnapReport } from "@/features/SnapReport";
+import { SnapReport, useDevicePosition } from "@/features/SnapReport";
 import { usePhotoCheck } from "@/features/usePhotoCheck";
 import { Entrance } from "@/components/Feedback";
 import {
@@ -29,6 +29,7 @@ export function Report() {
   const action = useCitizenAction();
   const photo = usePhoto();
   const check = usePhotoCheck(photo);
+  const near = useDevicePosition().coords;
   const [locating, setLocating] = useState(false);
   const blocked =
     locating ||
@@ -73,6 +74,7 @@ export function Report() {
           ...(check.status === "ok"
             ? { photo: check.result.photo, snapToken: check.result.token }
             : { photo: photo.src }),
+          ...(near ? { nearLat: near[0], nearLng: near[1] } : {}),
         },
       },
       {

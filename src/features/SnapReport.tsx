@@ -32,7 +32,7 @@ const READING = [
 ] as const;
 
 /** The citizen's position now: used only when the photo itself has no GPS. */
-function useDevicePosition() {
+export function useDevicePosition() {
   const [coords, setCoords] = useState<[number, number]>();
   const done = useRef(false);
   const waiters = useRef<(() => void)[]>([]);
