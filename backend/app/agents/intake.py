@@ -23,7 +23,8 @@ from app.agents.schemas import DuplicateVerdict, Triage
 from app.core.categories import CATEGORIES, SLA_HOURS_BY_SEVERITY
 from app.db.pool import get_pool
 from app.services.directory import ensure_jurisdiction, schedule_import
-from app.services.geo import locate
+from app.services import forensics
+from app.services.geo import Place, locate
 from app.services.assignment import assign_officer
 from app.services.llm import ImageInput, LLMUnavailable, get_gateway
 from app.services.media import CleanImage, clean_image, decode_data_url, store_clean
@@ -65,6 +66,8 @@ class IntakeState(TypedDict, total=False):
     description: str
     category_hint: str
     location_text: str
+    coords: tuple[float, float] | None
+    snap_note: str | None
     photo: str | None
     redacted: str
     lat: float | None
@@ -78,6 +81,7 @@ class IntakeState(TypedDict, total=False):
     photo_check: str | None
     photo_note: str | None
     rejected: str | None
+    rejected_evidence: str | None
     triage: dict
     match: dict | None
     department: dict | None
@@ -92,7 +96,11 @@ class IntakeState(TypedDict, total=False):
 
 async def intake(state: IntakeState) -> dict:
     steps = list(state.get("steps", []))
-    place = await locate(state["location_text"])
+    coords = state.get("coords")
+    if coords:
+        place = await locate(f"{coords[0]}, {coords[1]}") or Place(coords[0], coords[1], None, None, state["location_text"])
+    else:
+        place = await locate(state["location_text"])
     async with get_pool().connection() as conn:
         jurisdiction = None
         if place and place.city:
@@ -126,7 +134,8 @@ async def intake(state: IntakeState) -> dict:
     steps.append(step(
         "intake", "Completed" if place else "Uncertain",
         f"Report received from a verified citizen. Location: {where}. Authority: {authority}.",
-        tool="OpenStreetMap geocoder", evidence="Photo attached" if image else "No photo attached",
+        tool="OpenStreetMap geocoder",
+        evidence=state.get("snap_note") or ("Photo attached" if image else "No photo attached"),
     ))
     return {
         "redacted": redact(state["description"]),
@@ -171,6 +180,11 @@ async def classify(state: IntakeState) -> dict:
         ))
         if photo:
             shows = result.photo_shows.strip()[:120] or "something else"
+            visual = forensics.visual_verdict(result.image_kind, result.image_quality)
+            if visual.blocked:
+                # STOP before anything is saved: AI-made, edited, blurry, dark or cropped photo.
+                return {"triage": triage, "steps": steps, "photo_check": "blocked", "rejected": visual.reason,
+                        "rejected_evidence": f"{visual.kind}: {visual.evidence}; photo shows {shows}"}
             if result.photo_matches == "no":
                 # STOP: no duplicate check, no routing, no case. The citizen fixes the photo first.
                 return {"triage": triage, "steps": steps, "photo_check": "mismatch",
@@ -422,14 +436,19 @@ intake_graph = _build()
 class ReportRejected(Exception):
     """The intake agent stopped the report (e.g. the photo does not show the problem)."""
 
+    def __init__(self, message: str, evidence: str | None = None) -> None:
+        super().__init__(message)
+        self.evidence = evidence
 
-async def run_intake(*, user_id: UUID, title: str, description: str, category: str, location: str, photo: str | None) -> dict:
+
+async def run_intake(*, user_id: UUID, title: str, description: str, category: str, location: str, photo: str | None,
+                     coords: tuple[float, float] | None = None, snap_note: str | None = None) -> dict:
     final = await intake_graph.ainvoke({
         "user_id": user_id, "title": title, "description": description, "category_hint": category,
-        "location_text": location, "photo": photo, "steps": [],
+        "location_text": location, "photo": photo, "steps": [], "coords": coords, "snap_note": snap_note,
     })
     if final.get("rejected"):
-        raise ReportRejected(final["rejected"])
+        raise ReportRejected(final["rejected"], final.get("rejected_evidence"))
     if final.get("start_import") and final.get("jurisdiction"):
         schedule_import(final["jurisdiction"]["id"])  # after the case is saved; runs in the background
     return {"ref": final["result_ref"], "linked": final.get("linked", False)}

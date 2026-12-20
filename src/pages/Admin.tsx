@@ -1,6 +1,42 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, RefreshCw } from "lucide-react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseQueryResult,
+} from "@tanstack/react-query";
+import { Link } from "react-router";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Bot,
+  Building2,
+  CheckCircle2,
+  ClipboardCheck,
+  ExternalLink,
+  FolderOpen,
+  Globe,
+  Info,
+  LayoutDashboard,
+  Mail,
+  MailWarning,
+  MapPinned,
+  Phone,
+  Plus,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Timer,
+  UserRound,
+  Users,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   adminApi,
@@ -11,13 +47,17 @@ import {
   type StaffRole,
 } from "@/services/http";
 import { categories } from "@/utils/categories";
+import { categoryIcons } from "@/utils/categoryIcons";
 import { ImportProgress } from "@/features/ImportProgress";
 import type { Grievance } from "@/types/grievance";
 import { roleLabel, useSession } from "@/hooks/useSession";
 import "@/styles/realworld.css";
+import "@/styles/admin.css";
 
 type Category = Grievance["category"];
+type Tab = "overview" | "cities" | "staff";
 const categoryKeys = Object.keys(categories) as Category[];
+const OLOSTEP_FREE_CREDITS = 5000;
 const STATES = [
   "Andhra Pradesh",
   "Arunachal Pradesh",
@@ -72,8 +112,22 @@ const dateTime = new Intl.DateTimeFormat("en-IN", {
   timeZone: "Asia/Kolkata",
 });
 
+function ago(iso: string | null) {
+  if (!iso) return "Never";
+  const minutes = Math.max(
+    0,
+    Math.round((Date.now() - Date.parse(iso)) / 60000),
+  );
+  if (minutes < 60) return minutes <= 1 ? "Just now" : `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours} h ago`;
+  return dateTime.format(new Date(iso));
+}
+
 export default function Admin() {
-  const [tab, setTab] = useState<"overview" | "cities" | "staff">("overview");
+  const [tab, setTab] = useState<Tab>("overview");
+  const [form, setForm] = useState<"city" | "staff" | null>(null);
+  const [staffFilter, setStaffFilter] = useState<"all" | "noemail">("all");
   const overview = useQuery({
     queryKey: ["admin", "overview"],
     queryFn: ({ signal }) => adminApi.overview(signal),
@@ -85,40 +139,65 @@ export default function Admin() {
         ? 4000
         : 30_000,
   });
+  const staff = useQuery({
+    queryKey: ["admin", "staff"],
+    queryFn: ({ signal }) => adminApi.staff(signal),
+  });
   useEffect(() => {
     document.title = "Admin console | CivicResolve";
   }, []);
+  const go = (next: Tab, open: "city" | "staff" | null = null) => {
+    setTab(next);
+    setForm(open);
+  };
 
   return (
-    <section className="rw-page">
-      <div>
-        <p className="kicker">Administration</p>
-        <h1>Admin console</h1>
-        <p className="rw-lead">
-          Manage the cities CivicResolve serves, their official departments
-          (read from each city's own website with Olostep), response deadlines
-          and staff accounts. Every change is recorded in the audit log under
-          your name.
-        </p>
+    <section className="rw-page adm">
+      <div className="adm-head">
+        <div>
+          <p className="kicker">Administration</p>
+          <h1>Admin console</h1>
+          <p className="rw-lead">
+            Cities, their official departments and staff accounts. Every change
+            is recorded in the audit log under your name.
+          </p>
+        </div>
+        <div className="adm-head-actions">
+          <Button onClick={() => go("cities", "city")}>
+            <Plus size={16} aria-hidden /> Add city
+          </Button>
+          <Button variant="outline" onClick={() => go("staff", "staff")}>
+            <Plus size={16} aria-hidden /> Add staff
+          </Button>
+        </div>
       </div>
-      <div className="rw-tabs" role="tablist" aria-label="Admin sections">
+
+      <div className="adm-tabs" role="tablist" aria-label="Admin sections">
         {(
           [
-            ["overview", "Overview"],
-            ["cities", "Cities & departments"],
-            ["staff", "Staff accounts"],
+            ["overview", "Overview", LayoutDashboard, null],
+            [
+              "cities",
+              "Cities & departments",
+              Building2,
+              overview.data?.cities.length,
+            ],
+            ["staff", "Staff accounts", Users, staff.data?.length],
           ] as const
-        ).map(([key, label]) => (
+        ).map(([key, label, Icon, count]) => (
           <button
             key={key}
             role="tab"
             aria-selected={tab === key}
-            onClick={() => setTab(key)}
+            onClick={() => go(key)}
           >
+            <Icon size={16} aria-hidden />
             {label}
+            {count != null && <span className="adm-count">{count}</span>}
           </button>
         ))}
       </div>
+
       {overview.isError ? (
         <p className="rw-note" data-tone="bad" role="alert">
           {overview.error.message}
@@ -128,11 +207,30 @@ export default function Admin() {
           Loading…
         </p>
       ) : tab === "overview" ? (
-        <OverviewTab data={overview.data} />
+        <OverviewTab
+          data={overview.data}
+          staff={staff.data ?? []}
+          go={go}
+          fixEmails={() => {
+            setStaffFilter("noemail");
+            go("staff");
+          }}
+        />
       ) : tab === "cities" ? (
-        <CitiesTab cities={overview.data.cities} />
+        <CitiesTab
+          cities={overview.data.cities}
+          formOpen={form === "city"}
+          setFormOpen={(open) => setForm(open ? "city" : null)}
+        />
       ) : (
-        <StaffTab cities={overview.data.cities} />
+        <StaffTab
+          cities={overview.data.cities}
+          staff={staff}
+          filter={staffFilter}
+          setFilter={setStaffFilter}
+          formOpen={form === "staff"}
+          setFormOpen={(open) => setForm(open ? "staff" : null)}
+        />
       )}
     </section>
   );
@@ -140,50 +238,231 @@ export default function Admin() {
 
 /* ------------------------------------------------------------------ overview */
 
-function OverviewTab({ data }: { data: Overview }) {
+function OverviewTab({
+  data,
+  staff,
+  go,
+  fixEmails,
+}: {
+  data: Overview;
+  staff: StaffMember[];
+  go: (tab: Tab, open?: "city" | "staff" | null) => void;
+  fixEmails: () => void;
+}) {
   const t = data.totals;
-  const stats: [string, number | string, boolean?][] = [
-    ["Open cases", t.open_cases],
-    ["Overdue", t.overdue, t.overdue > 0],
-    ["Awaiting approval", t.awaiting_approval],
-    ["Cities", data.cities.length],
-    ["Citizens", t.citizens],
-    ["Staff", t.staff],
-    ["AI calls (24 h)", `${t.ai_calls_today} / ${t.aiDailyLimit}`],
-    ["Olostep credits used", t.olostep_credits],
-  ];
+  const unrouted = data.cities.reduce((n, c) => n + c.unrouted, 0);
+  const failed = data.cities.filter((c) => c.status === "failed");
+  const noEmail = staff.filter((s) => s.active && !s.email).length;
+  const attention: [string, string, ReactNode][] = [];
+  if (t.overdue)
+    attention.push([
+      "bad",
+      `${t.overdue} case${t.overdue === 1 ? " is" : "s are"} past the response deadline`,
+      <Link className="adm-btn soft" to="/officer?queue=overdue">
+        Review <ArrowRight size={14} />
+      </Link>,
+    ]);
+  if (t.awaiting_approval)
+    attention.push([
+      "warn",
+      `${t.awaiting_approval} repair${t.awaiting_approval === 1 ? "" : "s"} waiting for closure approval`,
+      <Link className="adm-btn soft" to="/officer?queue=evidence">
+        Open <ArrowRight size={14} />
+      </Link>,
+    ]);
+  if (unrouted)
+    attention.push([
+      "warn",
+      `${unrouted} complaint${unrouted === 1 ? "" : "s"} waiting for a department`,
+      <button className="adm-btn soft" onClick={() => go("cities")}>
+        Fix routing <ArrowRight size={14} />
+      </button>,
+    ]);
+  if (failed.length)
+    attention.push([
+      "bad",
+      `Directory import failed for ${failed.map((c) => c.city).join(", ")}`,
+      <button className="adm-btn soft" onClick={() => go("cities")}>
+        Retry <ArrowRight size={14} />
+      </button>,
+    ]);
+  if (noEmail)
+    attention.push([
+      "warn",
+      `${noEmail} staff account${noEmail === 1 ? " has" : "s have"} no email, so sign-in codes can't reach them`,
+      <button className="adm-btn soft" onClick={fixEmails}>
+        Add emails <ArrowRight size={14} />
+      </button>,
+    ]);
+
+  const aiShare = Math.min(1, t.ai_calls_today / Math.max(1, t.aiDailyLimit));
+  const creditShare = Math.min(1, t.olostep_credits / OLOSTEP_FREE_CREDITS);
   return (
-    <>
-      <div className="rw-stats">
-        {stats.map(([label, value, alert]) => (
-          <div className="rw-stat" key={label} data-alert={!!alert}>
-            <span>{label}</span>
-            <strong>{value}</strong>
-          </div>
-        ))}
+    <div className="adm-stack">
+      <section className="adm-card" aria-labelledby="attention">
+        <h2 id="attention" className="adm-title">
+          {attention.length ? (
+            <AlertTriangle size={18} className="tone-warn" aria-hidden />
+          ) : (
+            <CheckCircle2 size={18} className="tone-ok" aria-hidden />
+          )}
+          Needs attention
+        </h2>
+        {attention.length ? (
+          <ul className="adm-attention">
+            {attention.map(([tone, text, action]) => (
+              <li key={text} data-tone={tone}>
+                <span>{text}</span>
+                {action}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="adm-muted">
+            All clear: nothing overdue, nothing waiting for routing.
+          </p>
+        )}
+      </section>
+
+      <div className="adm-kpis">
+        <Kpi
+          icon={FolderOpen}
+          tone="blue"
+          label="Open cases"
+          value={t.open_cases}
+        />
+        <Kpi
+          icon={Timer}
+          tone={t.overdue ? "red" : "slate"}
+          label="Overdue"
+          value={t.overdue}
+        />
+        <Kpi
+          icon={ClipboardCheck}
+          tone={t.awaiting_approval ? "amber" : "slate"}
+          label="Awaiting approval"
+          value={t.awaiting_approval}
+        />
+        <Kpi
+          icon={MapPinned}
+          tone="teal"
+          label="Cities"
+          value={data.cities.length}
+        />
+        <Kpi
+          icon={UserRound}
+          tone="violet"
+          label="Citizens"
+          value={t.citizens}
+        />
+        <Kpi icon={ShieldCheck} tone="slate" label="Staff" value={t.staff} />
       </div>
-      <div className="rw-card">
-        <h2>How routing works</h2>
-        <p>
-          When a citizen reports from a city CivicResolve has not seen before,
-          the city is added automatically and its department list is read from
-          the official website (only .gov.in / .nic.in pages). Until it is
-          ready, its cases wait for routing and are assigned automatically when
-          the import finishes. Complaint types that no department claims go to
-          an approving official for manual routing: fix them in{" "}
-          <em>Cities &amp; departments</em>.
-        </p>
+
+      <section className="adm-card" aria-labelledby="usage">
+        <h2 id="usage" className="adm-title">
+          <Bot size={18} aria-hidden /> Free-tier usage
+        </h2>
+        <div className="adm-meters">
+          <Meter
+            label="Gemini AI calls today"
+            value={`${t.ai_calls_today} / ${t.aiDailyLimit}`}
+            share={aiShare}
+          />
+          <Meter
+            label="Olostep credits used"
+            value={`${t.olostep_credits.toLocaleString("en-IN")} / ${OLOSTEP_FREE_CREDITS.toLocaleString("en-IN")}`}
+            share={creditShare}
+          />
+        </div>
+      </section>
+
+      <p className="adm-info">
+        <Info size={16} aria-hidden />
+        <span>
+          A report from a new city adds that city automatically: Olostep reads
+          its official .gov.in / .nic.in website and the agent routes the case
+          once the department list is ready. Complaint types no department
+          handles go to an approving official, so fix them under{" "}
+          <button className="text-link" onClick={() => go("cities")}>
+            Cities &amp; departments
+          </button>
+          .
+        </span>
+      </p>
+    </div>
+  );
+}
+
+function Kpi({
+  icon: Icon,
+  tone,
+  label,
+  value,
+}: {
+  icon: typeof Info;
+  tone: "blue" | "red" | "amber" | "teal" | "violet" | "slate";
+  label: string;
+  value: number;
+}) {
+  return (
+    <div className="adm-kpi" data-tone={tone}>
+      <span className="adm-kpi-icon" aria-hidden>
+        <Icon size={18} />
+      </span>
+      <div>
+        <strong>{value.toLocaleString("en-IN")}</strong>
+        <span>{label}</span>
       </div>
-    </>
+    </div>
+  );
+}
+
+function Meter({
+  label,
+  value,
+  share,
+}: {
+  label: string;
+  value: string;
+  share: number;
+}) {
+  const tone = share > 0.85 ? "bad" : share > 0.6 ? "warn" : "ok";
+  return (
+    <div className="adm-meter">
+      <div>
+        <span>{label}</span>
+        <strong>{value}</strong>
+      </div>
+      <div
+        className="adm-bar"
+        role="meter"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(share * 100)}
+        data-tone={tone}
+      >
+        <i style={{ width: `${Math.max(2, share * 100)}%` }} />
+      </div>
+    </div>
   );
 }
 
 /* ------------------------------------------------------------------ cities */
 
-function CitiesTab({ cities }: { cities: City[] }) {
+function CitiesTab({
+  cities,
+  formOpen,
+  setFormOpen,
+}: {
+  cities: City[];
+  formOpen: boolean;
+  setFormOpen: (open: boolean) => void;
+}) {
   const client = useQueryClient();
+  // Start on the busiest city (the one people are actually reporting from).
   const [selected, setSelected] = useState<string | null>(
-    cities[0]?.id ?? null,
+    () => [...cities].sort((a, b) => b.openCases - a.openCases)[0]?.id ?? null,
   );
   const [message, setMessage] = useState("");
   const add = useMutation({
@@ -201,12 +480,12 @@ function CitiesTab({ cities }: { cities: City[] }) {
   });
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const form = new FormData(e.currentTarget);
-    const website = String(form.get("website") ?? "").trim();
+    const data = new FormData(e.currentTarget);
+    const website = String(data.get("website") ?? "").trim();
     add.mutate(
       {
-        city: String(form.get("city")).trim(),
-        state: String(form.get("state")).trim(),
+        city: String(data.get("city")).trim(),
+        state: String(data.get("state")).trim(),
         ...(website ? { website } : {}),
       },
       { onSuccess: () => (e.target as HTMLFormElement).reset() },
@@ -214,173 +493,184 @@ function CitiesTab({ cities }: { cities: City[] }) {
   }
   const city = cities.find((c) => c.id === selected);
   return (
-    <>
-      <div className="rw-card">
-        <h2>
-          Add a city{" "}
-          <span className="rw-chip" data-tone="busy">
-            Powered by Olostep
-          </span>
-        </h2>
-        <p>
-          Olostep finds the municipal corporation's official website, reads its
-          site map and department pages, and Gemini matches each department to
-          the complaint types it handles. Costs about 10-40 Olostep credits per
-          city, once.
-        </p>
-        <form className="rw-form" onSubmit={submit}>
-          <label>
-            City
-            <input
-              name="city"
-              required
-              minLength={2}
-              maxLength={80}
-              placeholder="e.g. Indore"
-            />
-          </label>
-          <label>
-            State / UT
-            <input
-              name="state"
-              required
-              list="states"
-              placeholder="e.g. Madhya Pradesh"
-            />
-            <datalist id="states">
-              {STATES.map((s) => (
-                <option key={s} value={s} />
-              ))}
-            </datalist>
-          </label>
-          <label>
-            Official website (optional)
-            <input
-              name="website"
-              type="url"
-              placeholder="https://…gov.in"
-              maxLength={200}
-            />
-          </label>
-          <Button type="submit" disabled={add.isPending}>
-            {add.isPending ? "Starting…" : "Import departments"}
-          </Button>
-        </form>
-        {(add.error || message) && (
-          <p
-            className="rw-note"
-            data-tone={add.error ? "bad" : "ok"}
-            role="status"
-            style={{ marginTop: 12 }}
-          >
-            {add.error?.message ?? message}
+    <div className="adm-stack">
+      {formOpen && (
+        <section className="adm-card adm-form-card" aria-labelledby="add-city">
+          <div className="adm-card-head">
+            <h2 id="add-city" className="adm-title">
+              <Globe size={18} aria-hidden /> Add a city
+              <span className="rw-chip" data-tone="busy">
+                Powered by Olostep
+              </span>
+            </h2>
+            <button
+              className="adm-icon-btn"
+              aria-label="Close"
+              onClick={() => setFormOpen(false)}
+            >
+              <X size={18} />
+            </button>
+          </div>
+          <p className="adm-muted">
+            Olostep finds the municipal corporation's official website and reads
+            its department pages; Gemini matches each department to the
+            complaint types it handles. About 10-40 Olostep credits, once.
           </p>
-        )}
-      </div>
+          <form className="rw-form" onSubmit={submit}>
+            <label>
+              City
+              <input
+                name="city"
+                required
+                minLength={2}
+                maxLength={80}
+                placeholder="e.g. Indore"
+              />
+            </label>
+            <label>
+              State / UT
+              <input
+                name="state"
+                required
+                list="states"
+                placeholder="e.g. Madhya Pradesh"
+              />
+              <datalist id="states">
+                {STATES.map((s) => (
+                  <option key={s} value={s} />
+                ))}
+              </datalist>
+            </label>
+            <label>
+              Official website (optional)
+              <input
+                name="website"
+                type="url"
+                placeholder="https://…gov.in"
+                maxLength={200}
+              />
+            </label>
+            <Button type="submit" disabled={add.isPending}>
+              {add.isPending ? "Starting…" : "Import departments"}
+            </Button>
+          </form>
+          {(add.error || message) && (
+            <p
+              className="rw-note"
+              data-tone={add.error ? "bad" : "ok"}
+              role="status"
+            >
+              {add.error?.message ?? message}
+            </p>
+          )}
+        </section>
+      )}
 
       {cities
         .filter((c) => c.status === "running" || c.status === "pending")
         .map((c) => (
-          <div className="rw-card" key={c.id}>
-            <h2>Importing {c.city}</h2>
+          <section className="adm-card" key={c.id}>
+            <h2 className="adm-title">Importing {c.city}</h2>
             <ImportProgress city={c} />
-          </div>
+          </section>
         ))}
-      <div className="rw-card">
+
+      <div className="adm-section-head">
         <h2>Cities</h2>
-        <div className="rw-table-wrap">
-          <table className="rw-table">
-            <thead>
-              <tr>
-                <th>City</th>
-                <th>Directory</th>
-                <th>Departments</th>
-                <th>Open cases</th>
-                <th>Helpline</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {cities.map((c) => {
-                const [tone, label] = statusTone[c.status];
-                return (
-                  <tr key={c.id}>
-                    <td>
-                      <button
-                        className="text-link"
-                        onClick={() => setSelected(c.id)}
-                        aria-pressed={selected === c.id}
-                      >
-                        <strong>{c.name}</strong>
-                      </button>
-                      <small>
-                        {c.city}, {c.state}
-                      </small>
-                      {c.website && (
-                        <small>
-                          <a
-                            href={c.website}
-                            target="_blank"
-                            rel="noreferrer noopener"
-                          >
-                            {new URL(c.website).hostname}{" "}
-                            <ExternalLink size={11} />
-                          </a>
-                        </small>
-                      )}
-                    </td>
-                    <td>
-                      <span className="rw-chip" data-tone={tone}>
-                        {label}
-                      </span>
-                      {c.importedAt && (
-                        <small>{dateTime.format(new Date(c.importedAt))}</small>
-                      )}
-                      {c.credits != null && (
-                        <small>{c.credits} credits used</small>
-                      )}
-                      {c.error && (
-                        <small style={{ color: "#b42318" }}>{c.error}</small>
-                      )}
-                    </td>
-                    <td>{c.departments}</td>
-                    <td>
-                      {c.openCases}
-                      {c.unrouted > 0 && (
-                        <small style={{ color: "#b42318" }}>
-                          {c.unrouted} waiting for routing
-                        </small>
-                      )}
-                    </td>
-                    <td>{c.helpline ?? "-"}</td>
-                    <td>
-                      <Button
-                        variant="outline"
-                        disabled={
-                          reimport.isPending ||
-                          c.status === "running" ||
-                          c.status === "pending"
-                        }
-                        onClick={() => reimport.mutate(c.id)}
-                        title="Read the official website again"
-                      >
-                        <RefreshCw size={15} /> Re-import
-                      </Button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        {reimport.error && (
-          <p className="rw-note" data-tone="bad" role="alert">
-            {reimport.error.message}
-          </p>
+        {!formOpen && (
+          <Button variant="outline" onClick={() => setFormOpen(true)}>
+            <Plus size={16} aria-hidden /> Add city
+          </Button>
         )}
       </div>
+      <div className="adm-city-grid">
+        {cities.map((c) => {
+          const [tone, label] = statusTone[c.status];
+          const active = selected === c.id;
+          return (
+            <article key={c.id} className="adm-city" data-selected={active}>
+              <div className="adm-city-top">
+                <strong>{c.name}</strong>
+                <span className="rw-chip" data-tone={tone}>
+                  {label}
+                </span>
+              </div>
+              <span className="adm-muted">
+                {c.city}, {c.state}
+              </span>
+              {c.website && (
+                <a
+                  className="adm-link"
+                  href={c.website}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                >
+                  {new URL(c.website).hostname} <ExternalLink size={12} />
+                </a>
+              )}
+              <dl className="adm-city-stats">
+                <div>
+                  <dt>Depts</dt>
+                  <dd>{c.departments}</dd>
+                </div>
+                <div>
+                  <dt>Open</dt>
+                  <dd>{c.openCases}</dd>
+                </div>
+                <div data-tone={c.unrouted ? "bad" : undefined}>
+                  <dt>Unrouted</dt>
+                  <dd>{c.unrouted}</dd>
+                </div>
+              </dl>
+              {c.helpline && (
+                <span className="adm-muted adm-inline">
+                  <Phone size={13} aria-hidden /> {c.helpline}
+                </span>
+              )}
+              {c.error && <span className="adm-error">{c.error}</span>}
+              <span className="adm-muted adm-small">
+                {c.importedAt
+                  ? `Read ${dateTime.format(new Date(c.importedAt))}`
+                  : "Not read yet"}
+                {c.credits != null && ` · ${c.credits} credits`}
+              </span>
+              <div className="adm-city-actions">
+                <button
+                  className="adm-btn"
+                  data-kind={active ? "primary" : "soft"}
+                  aria-pressed={active}
+                  onClick={() => setSelected(c.id)}
+                >
+                  {active ? "Showing departments" : "View departments"}
+                </button>
+                <button
+                  className="adm-btn"
+                  data-kind="ghost"
+                  disabled={
+                    reimport.isPending ||
+                    c.status === "running" ||
+                    c.status === "pending"
+                  }
+                  onClick={() => reimport.mutate(c.id)}
+                  title="Re-import: read the official website again with Olostep"
+                  aria-label={
+                    "Re-import " + c.city + " from its official website"
+                  }
+                >
+                  <RefreshCw size={15} aria-hidden />
+                </button>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+      {reimport.error && (
+        <p className="rw-note" data-tone="bad" role="alert">
+          {reimport.error.message}
+        </p>
+      )}
       {city && <DepartmentsCard key={city.id} city={city} />}
-    </>
+    </div>
   );
 }
 
@@ -391,39 +681,54 @@ function DepartmentsCard({ city }: { city: City }) {
   });
   const [editing, setEditing] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
-  const covered = new Set(
-    query.data?.filter((d) => d.active).flatMap((d) => d.categories),
-  );
+  const [q, setQ] = useState("");
+  const all = query.data ?? [];
+  const handling = all.filter((d) => d.active && d.categories.length);
+  const covered = new Set(handling.flatMap((d) => d.categories));
   const missing = categoryKeys.filter((k) => !covered.has(k));
-  const list = (query.data ?? []).filter(
-    (d) => showAll || (d.active && d.categories.length),
+  const needle = q.trim().toLowerCase();
+  const list = (showAll ? all : handling).filter(
+    (d) =>
+      !needle ||
+      d.name.toLowerCase().includes(needle) ||
+      d.categories.some((c) => categories[c][0].toLowerCase().includes(needle)),
   );
   return (
-    <div className="rw-card">
-      <h2>{city.name}: departments</h2>
+    <section className="adm-card" aria-labelledby="dept-title">
+      <div className="adm-card-head">
+        <h2 id="dept-title" className="adm-title">
+          <Building2 size={18} aria-hidden /> {city.name}
+        </h2>
+      </div>
       <ImportProgress city={city} compact={city.status !== "running"} />
-      <p>
-        Complaint types decide routing. Departments with no complaint types
-        (finance, elections…) are kept for transfers but never receive new cases
-        automatically.
-      </p>
       {query.data && missing.length > 0 && (
         <p className="rw-note" data-tone="bad">
           No department handles:{" "}
-          {missing.map((k) => categories[k][0]).join(", ")}. Reports of these
-          types wait for manual routing. Edit a department below to assign them.
+          {missing.map((k) => categories[k][0]).join(", ")}. These reports wait
+          for manual routing; edit a department to assign them.
         </p>
       )}
-      <label className="rw-checks" style={{ margin: "10px 0" }}>
-        <span>
+      <div className="adm-toolbar">
+        <label className="adm-search">
+          <Search size={16} aria-hidden />
           <input
-            type="checkbox"
-            checked={showAll}
-            onChange={(e) => setShowAll(e.target.checked)}
-          />{" "}
-          Show all {query.data?.length ?? ""} departments
-        </span>
-      </label>
+            type="search"
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search departments or complaint types"
+            aria-label="Search departments"
+          />
+        </label>
+        <div className="adm-seg" role="group" aria-label="Which departments">
+          <button aria-pressed={!showAll} onClick={() => setShowAll(false)}>
+            Handle complaints{" "}
+            <span className="adm-count">{handling.length}</span>
+          </button>
+          <button aria-pressed={showAll} onClick={() => setShowAll(true)}>
+            All <span className="adm-count">{all.length}</span>
+          </button>
+        </div>
+      </div>
       {query.isError && (
         <p className="rw-note" data-tone="bad">
           {query.error.message}
@@ -434,81 +739,84 @@ function DepartmentsCard({ city }: { city: City }) {
           Loading departments…
         </p>
       )}
-      <div className="rw-table-wrap">
-        <table className="rw-table">
-          <thead>
-            <tr>
-              <th>Department</th>
-              <th>Handles</th>
-              <th>Deadline</th>
-              <th>Contact</th>
-              <th>Staff / open</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {list.map((d) =>
-              editing === d.id ? (
-                <tr key={d.id}>
-                  <td colSpan={6}>
-                    <DepartmentEditor d={d} done={() => setEditing(null)} />
-                  </td>
-                </tr>
-              ) : (
-                <tr key={d.id} data-inactive={!d.active}>
-                  <td>
-                    <strong>{d.name}</strong>
-                    {d.responsibilities && <small>{d.responsibilities}</small>}
-                    <small>
-                      {d.origin === "olostep"
-                        ? "From official website"
-                        : "Added by hand"}
-                      {d.source && (
-                        <>
-                          {" · "}
-                          <a
-                            href={d.source}
-                            target="_blank"
-                            rel="noreferrer noopener"
-                          >
-                            source
-                          </a>
-                        </>
-                      )}
-                      {!d.active && " · inactive"}
-                    </small>
-                  </td>
-                  <td>
-                    <div className="rw-chips">
-                      {d.categories.length
-                        ? d.categories.map((c) => (
-                            <span className="rw-chip" key={c}>
-                              {categories[c][0]}
-                            </span>
-                          ))
-                        : "-"}
-                    </div>
-                  </td>
-                  <td>{d.slaHours ? `${d.slaHours} h` : "By priority"}</td>
-                  <td>
-                    {d.phone ?? "-"}
-                    {d.email && <small>{d.email}</small>}
-                  </td>
-                  <td>
-                    {d.staff} / {d.openCases}
-                  </td>
-                  <td>
-                    <Button variant="outline" onClick={() => setEditing(d.id)}>
-                      Edit
-                    </Button>
-                  </td>
-                </tr>
-              ),
-            )}
-          </tbody>
-        </table>
-      </div>
-    </div>
+      {query.data && !list.length && (
+        <p className="adm-muted">No departments match.</p>
+      )}
+      <ul className="adm-dept-list">
+        {list.map((d) =>
+          editing === d.id ? (
+            <li key={d.id} className="adm-dept" data-editing>
+              <DepartmentEditor d={d} done={() => setEditing(null)} />
+            </li>
+          ) : (
+            <li key={d.id} className="adm-dept" data-inactive={!d.active}>
+              <div className="adm-dept-main">
+                <strong>{d.name}</strong>
+                <span className="adm-muted adm-small">
+                  {d.origin === "olostep"
+                    ? "From official website"
+                    : "Added by hand"}
+                  {d.source && (
+                    <>
+                      {" · "}
+                      <a
+                        href={d.source}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                      >
+                        source
+                      </a>
+                    </>
+                  )}
+                  {!d.active && " · inactive"}
+                </span>
+                <div className="rw-chips">
+                  {d.categories.length ? (
+                    d.categories.map((c) => {
+                      const Icon = categoryIcons[c];
+                      return (
+                        <span className={"adm-cat " + c} key={c}>
+                          <Icon size={12} aria-hidden /> {categories[c][0]}
+                        </span>
+                      );
+                    })
+                  ) : (
+                    <span className="adm-muted adm-small">
+                      No complaint types (kept for transfers)
+                    </span>
+                  )}
+                </div>
+              </div>
+              <dl className="adm-dept-facts">
+                <div>
+                  <dt>Deadline</dt>
+                  <dd>{d.slaHours ? `${d.slaHours} h` : "By priority"}</dd>
+                </div>
+                <div>
+                  <dt>Contact</dt>
+                  <dd>{d.phone ?? d.email ?? "-"}</dd>
+                </div>
+                <div>
+                  <dt>Staff</dt>
+                  <dd>{d.staff}</dd>
+                </div>
+                <div>
+                  <dt>Open</dt>
+                  <dd>{d.openCases}</dd>
+                </div>
+              </dl>
+              <button
+                className="adm-btn"
+                data-kind="soft"
+                onClick={() => setEditing(d.id)}
+              >
+                Edit
+              </button>
+            </li>
+          ),
+        )}
+      </ul>
+    </section>
   );
 }
 
@@ -603,17 +911,146 @@ function DepartmentEditor({ d, done }: { d: Department; done: () => void }) {
 
 /* ------------------------------------------------------------------ staff */
 
-function StaffTab({ cities }: { cities: City[] }) {
-  const client = useQueryClient();
+const ROLE_ORDER: Record<StaffRole, number> = {
+  admin: 0,
+  approver: 1,
+  officer: 2,
+};
+
+function StaffTab({
+  cities,
+  staff,
+  filter,
+  setFilter,
+  formOpen,
+  setFormOpen,
+}: {
+  cities: City[];
+  staff: UseQueryResult<StaffMember[]>;
+  filter: "all" | "noemail";
+  setFilter: (f: "all" | "noemail") => void;
+  formOpen: boolean;
+  setFormOpen: (open: boolean) => void;
+}) {
   const { data: me } = useSession();
-  const staff = useQuery({
-    queryKey: ["admin", "staff"],
-    queryFn: ({ signal }) => adminApi.staff(signal),
-  });
+  const [role, setRole] = useState<"all" | StaffRole>("all");
+  const [q, setQ] = useState("");
+  const people = useMemo(() => staff.data ?? [], [staff.data]);
+  const noEmail = people.filter((s) => s.active && !s.email).length;
+  const count = (r: StaffRole) => people.filter((s) => s.role === r).length;
+  const needle = q.trim().toLowerCase();
+  const list = useMemo(
+    () =>
+      people
+        .filter((s) => role === "all" || s.role === role)
+        .filter((s) => filter === "all" || (s.active && !s.email))
+        .filter(
+          (s) =>
+            !needle ||
+            [s.name, s.department, s.city, s.phone]
+              .filter(Boolean)
+              .some((v) => v!.toLowerCase().includes(needle)),
+        )
+        .sort(
+          (a, b) =>
+            Number(b.active) - Number(a.active) ||
+            ROLE_ORDER[a.role] - ROLE_ORDER[b.role] ||
+            (a.department ?? "").localeCompare(b.department ?? "") ||
+            (a.name ?? "").localeCompare(b.name ?? ""),
+        ),
+    [people, role, filter, needle],
+  );
+  return (
+    <div className="adm-stack">
+      {formOpen && (
+        <CreateStaff cities={cities} close={() => setFormOpen(false)} />
+      )}
+      <section className="adm-card" aria-labelledby="staff-title">
+        <div className="adm-card-head">
+          <h2 id="staff-title" className="adm-title">
+            <Users size={18} aria-hidden /> Staff
+          </h2>
+          {!formOpen && (
+            <Button onClick={() => setFormOpen(true)}>
+              <Plus size={16} aria-hidden /> Add staff
+            </Button>
+          )}
+        </div>
+        <div className="adm-toolbar">
+          <label className="adm-search">
+            <Search size={16} aria-hidden />
+            <input
+              type="search"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search name, department or number"
+              aria-label="Search staff"
+            />
+          </label>
+          <div className="adm-seg" role="group" aria-label="Filter by role">
+            {(
+              [
+                ["all", "All", people.length],
+                ["officer", "Officers", count("officer")],
+                ["approver", "Approvers", count("approver")],
+                ["admin", "Admins", count("admin")],
+              ] as const
+            ).map(([key, label, n]) => (
+              <button
+                key={key}
+                aria-pressed={role === key}
+                onClick={() => setRole(key)}
+              >
+                {label} <span className="adm-count">{n}</span>
+              </button>
+            ))}
+          </div>
+          {noEmail > 0 && (
+            <button
+              className="adm-filter-chip"
+              aria-pressed={filter === "noemail"}
+              onClick={() =>
+                setFilter(filter === "noemail" ? "all" : "noemail")
+              }
+            >
+              <MailWarning size={14} aria-hidden /> No email{" "}
+              <span className="adm-count">{noEmail}</span>
+            </button>
+          )}
+        </div>
+        {staff.isError && (
+          <p className="rw-note" data-tone="bad">
+            {staff.error.message}
+          </p>
+        )}
+        {staff.isPending && (
+          <p className="rw-note" role="status">
+            Loading staff…
+          </p>
+        )}
+        {staff.data && !list.length && (
+          <p className="adm-muted">No staff match these filters.</p>
+        )}
+        <ul className="adm-people">
+          {list.map((s) => (
+            <StaffRow key={s.id} s={s} self={s.id === me?.id} />
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+}
+
+function CreateStaff({ cities, close }: { cities: City[]; close: () => void }) {
+  const client = useQueryClient();
   const [cityId, setCityId] = useState(
-    cities.find((c) => c.status === "ready")?.id ?? cities[0]?.id ?? "",
+    cities.find((c) => c.status === "ready" && c.openCases)?.id ??
+      cities.find((c) => c.status === "ready")?.id ??
+      cities[0]?.id ??
+      "",
   );
   const [role, setRole] = useState<StaffRole>("officer");
+  const [done, setDone] = useState("");
   const departments = useQuery({
     queryKey: ["admin", "departments", cityId, "staff-form"],
     queryFn: ({ signal }) => adminApi.departments(cityId, signal),
@@ -625,132 +1062,131 @@ function StaffTab({ cities }: { cities: City[] }) {
   });
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const form = new FormData(e.currentTarget);
+    const data = new FormData(e.currentTarget);
+    const name = String(data.get("name")).trim();
     add.mutate(
       {
-        name: String(form.get("name")).trim(),
-        phone: String(form.get("phone")).trim(),
+        name,
+        phone: String(data.get("phone")).trim(),
+        email: String(data.get("email") ?? "").trim(),
         role,
         ...(role === "officer"
-          ? { departmentId: String(form.get("departmentId")) }
+          ? { departmentId: String(data.get("departmentId")) }
           : {}),
       },
-      { onSuccess: () => (e.target as HTMLFormElement).reset() },
+      {
+        onSuccess: () => {
+          (e.target as HTMLFormElement).reset();
+          setDone(`${name}'s account is ready. They can sign in now.`);
+        },
+      },
     );
   }
   const active = (departments.data ?? []).filter((d) => d.active);
   return (
-    <>
-      <div className="rw-card">
-        <h2>Create a staff account</h2>
-        <p>
-          Staff cannot register themselves. They sign in at the normal sign-in
-          page with this official mobile number and a one-time code.
-        </p>
-        <form className="rw-form" onSubmit={submit}>
-          <label>
-            Full name
-            <input name="name" required minLength={2} maxLength={120} />
-          </label>
-          <label>
-            Official mobile number
-            <input
-              name="phone"
-              required
-              inputMode="tel"
-              pattern="[0-9+ -]{10,16}"
-              placeholder="98XXXXXXXX"
-            />
-          </label>
-          <label>
-            Role
-            <select
-              value={role}
-              onChange={(e) => setRole(e.target.value as StaffRole)}
-            >
-              <option value="officer">{roleLabel.officer}</option>
-              <option value="approver">{roleLabel.approver}</option>
-              <option value="admin">{roleLabel.admin}</option>
-            </select>
-          </label>
-          {role === "officer" && (
-            <>
-              <label>
-                City
-                <select
-                  value={cityId}
-                  onChange={(e) => setCityId(e.target.value)}
-                >
-                  {cities.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.city}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Department
-                <select name="departmentId" required defaultValue="">
-                  <option value="" disabled>
-                    Choose…
-                  </option>
-                  {active.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </>
-          )}
-          <Button type="submit" disabled={add.isPending}>
-            {add.isPending ? "Creating…" : "Create account"}
-          </Button>
-        </form>
-        {add.error && (
-          <p
-            className="rw-note"
-            data-tone="bad"
-            role="alert"
-            style={{ marginTop: 12 }}
+    <section className="adm-card adm-form-card" aria-labelledby="add-staff">
+      <div className="adm-card-head">
+        <h2 id="add-staff" className="adm-title">
+          <UserRound size={18} aria-hidden /> Create a staff account
+        </h2>
+        <button className="adm-icon-btn" aria-label="Close" onClick={close}>
+          <X size={18} />
+        </button>
+      </div>
+      <p className="adm-muted">
+        Staff can't register themselves. They sign in with this official mobile
+        number; the one-time code is emailed to the address below.
+      </p>
+      <form className="rw-form" onSubmit={submit} onInput={() => setDone("")}>
+        <label>
+          Full name
+          <input name="name" required minLength={2} maxLength={120} />
+        </label>
+        <label>
+          Official mobile number
+          <input
+            name="phone"
+            required
+            inputMode="tel"
+            pattern="[0-9+ -]{10,16}"
+            placeholder="98XXXXXXXX"
+          />
+        </label>
+        <label>
+          Official email (sign-in codes)
+          <input
+            name="email"
+            type="email"
+            required
+            maxLength={120}
+            placeholder="officer@example.com"
+          />
+        </label>
+        <label>
+          Role
+          <select
+            value={role}
+            onChange={(e) => setRole(e.target.value as StaffRole)}
           >
-            {add.error.message}
-          </p>
+            <option value="officer">{roleLabel.officer}</option>
+            <option value="approver">{roleLabel.approver}</option>
+            <option value="admin">{roleLabel.admin}</option>
+          </select>
+        </label>
+        {role === "officer" && (
+          <>
+            <label>
+              City
+              <select
+                value={cityId}
+                onChange={(e) => setCityId(e.target.value)}
+              >
+                {cities.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.city}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Department
+              <select name="departmentId" required defaultValue="">
+                <option value="" disabled>
+                  Choose…
+                </option>
+                {active.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
         )}
-      </div>
-      <div className="rw-card">
-        <h2>Staff</h2>
-        {staff.isError && (
-          <p className="rw-note" data-tone="bad">
-            {staff.error.message}
-          </p>
-        )}
-        {staff.isPending && (
-          <p className="rw-note" role="status">
-            Loading staff…
-          </p>
-        )}
-        <div className="rw-table-wrap">
-          <table className="rw-table">
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Role</th>
-                <th>Department</th>
-                <th>Last sign-in</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {(staff.data ?? []).map((s) => (
-                <StaffRow key={s.id} s={s} self={s.id === me?.id} />
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </>
+        <Button type="submit" disabled={add.isPending}>
+          {add.isPending ? "Creating…" : "Create account"}
+        </Button>
+      </form>
+      {(add.error || done) && (
+        <p
+          className="rw-note"
+          data-tone={add.error ? "bad" : "ok"}
+          role="status"
+        >
+          {add.error?.message ?? done}
+        </p>
+      )}
+    </section>
   );
+}
+
+function initials(name: string | null) {
+  return (name ?? "?")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => w[0]!.toUpperCase())
+    .join("");
 }
 
 function StaffRow({ s, self }: { s: StaffMember; self: boolean }) {
@@ -761,16 +1197,33 @@ function StaffRow({ s, self }: { s: StaffMember; self: boolean }) {
     onSuccess: () => client.invalidateQueries({ queryKey: ["admin", "staff"] }),
   });
   return (
-    <tr data-inactive={!s.active}>
-      <td>
-        <strong>{s.name ?? "-"}</strong>
-        <small>{s.phone}</small>
+    <li className="adm-person" data-inactive={!s.active}>
+      <span className="adm-avatar" data-role={s.role} aria-hidden>
+        {initials(s.name)}
+      </span>
+      <div className="adm-person-main">
+        <strong>
+          {s.name ?? "-"}
+          {self && <span className="adm-you">You</span>}
+        </strong>
+        <span className="adm-muted adm-small">
+          {s.phone}
+          {s.department && ` · ${s.department}`}
+          {s.city && ` · ${s.city}`}
+        </span>
+        <StaffEmail
+          email={s.email ?? null}
+          busy={update.isPending}
+          save={(email) => update.mutate({ email })}
+        />
         {update.error && (
-          <small style={{ color: "#b42318" }}>{update.error.message}</small>
+          <span className="adm-error">{update.error.message}</span>
         )}
-      </td>
-      <td>
+      </div>
+      <div className="adm-person-side">
         <select
+          className="adm-role"
+          data-role={s.role}
           aria-label={"Role of " + (s.name ?? "staff member")}
           value={s.role}
           disabled={self || update.isPending}
@@ -783,23 +1236,76 @@ function StaffRow({ s, self }: { s: StaffMember; self: boolean }) {
           <option value="approver">{roleLabel.approver}</option>
           <option value="admin">{roleLabel.admin}</option>
         </select>
-      </td>
-      <td>
-        {s.department ?? "-"}
-        {s.city && <small>{s.city}</small>}
-      </td>
-      <td>{s.lastLogin ? dateTime.format(new Date(s.lastLogin)) : "Never"}</td>
-      <td>
+        <span className="adm-muted adm-small" title="Last sign-in">
+          {s.active ? `Signed in: ${ago(s.lastLogin)}` : "Deactivated"}
+        </span>
         {!self && (
-          <Button
-            variant={s.active ? "outline" : "default"}
+          <button
+            className="adm-btn"
+            data-kind={s.active ? "danger" : "success"}
             disabled={update.isPending}
             onClick={() => update.mutate({ active: !s.active })}
           >
             {s.active ? "Deactivate" : "Reactivate"}
-          </Button>
+          </button>
         )}
-      </td>
-    </tr>
+      </div>
+    </li>
+  );
+}
+
+/** Shows the (masked) sign-in email; admins can set or replace it inline. */
+function StaffEmail({
+  email,
+  busy,
+  save,
+}: {
+  email: string | null;
+  busy: boolean;
+  save: (email: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  if (!editing)
+    return (
+      <span className="adm-email" data-missing={!email}>
+        {email ? (
+          <Mail size={13} aria-hidden />
+        ) : (
+          <MailWarning size={13} aria-hidden />
+        )}
+        {email ?? "No email: sign-in codes can't be sent"}
+        <button type="button" onClick={() => setEditing(true)}>
+          {email ? "Change" : "Add email"}
+        </button>
+      </span>
+    );
+  return (
+    <form
+      className="staff-email-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const value = String(
+          new FormData(e.currentTarget).get("email") ?? "",
+        ).trim();
+        if (value) save(value);
+        setEditing(false);
+      }}
+    >
+      <input
+        name="email"
+        type="email"
+        required
+        maxLength={120}
+        aria-label="Sign-in email"
+        placeholder="officer@example.com"
+        autoFocus
+      />
+      <Button type="submit" disabled={busy}>
+        Save
+      </Button>
+      <Button type="button" variant="outline" onClick={() => setEditing(false)}>
+        Cancel
+      </Button>
+    </form>
   );
 }

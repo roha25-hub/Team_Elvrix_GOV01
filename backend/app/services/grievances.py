@@ -10,6 +10,7 @@ from uuid import UUID
 from app.core.security import CurrentUser
 from app.db.pool import get_pool
 from app.repositories import grievances as repo
+from app.services.tracker import build_tracker
 from app.schemas.grievance import Grievance
 from app.services.media import load_photos
 
@@ -111,6 +112,9 @@ def to_grievance(row: dict, workspace: Workspace, photos: dict[UUID, str] | None
         data["history"] = [
             {"date": _parse_ts(e["at"]).date(), "actor": e["actor"], "message": e["message"]} for e in row["history"]
         ]
+    data["tracker"] = build_tracker(row)
+    if row.get("chain") and row["chain"].get("entries"):
+        data["history_integrity"] = row["chain"]
     if evidence and evidence.get("submitted_at"):
         resolution: dict[str, Any] = {
             "location": evidence.get("location_text") or row["location_text"],

@@ -1,6 +1,7 @@
 """System prompts. Kept short and stable (fewer tokens, better caching)."""
 
 from app.core.categories import category_guide
+from app.services.forensics import IMAGE_KIND_GUIDE
 
 TRIAGE = """You are the intake analyst for CivicResolve, an Indian municipal grievance system.
 Reports may be written in English, Hindi, Marathi or a mix; always answer in English.
@@ -19,6 +20,7 @@ From one citizen report, produce:
   (e.g. a logo, screenshot, selfie, unrelated place or object) | unclear (too dark/blurry);
   no_photo when none is attached
 - photo_shows: what the photo actually shows, max 12 words ("" when no photo)
+""" + IMAGE_KIND_GUIDE + """
 Base the category and work items on the TEXT; the photo only confirms it.
 Be factual. Do not invent details that are not in the report."""
 
@@ -49,3 +51,19 @@ You only advise. An authorised official makes the final decision."""
 HANDOVER = """You write a hand-over note when a civic case moves to another department,
 so nothing is lost in the transfer. Use only the facts given. Be brief:
 summary (one sentence), key_facts (max 5), open_work (max 5), cautions (max 3, may be empty)."""
+
+SNAP = """You turn ONE citizen photo into a draft civic grievance for an Indian municipality.
+The citizen typed nothing; describe only what is clearly visible.
+FIRST check the image itself:
+""" + IMAGE_KIND_GUIDE + """
+Then:
+- shows_civic_issue: yes if the photo shows a public civic problem (pothole, garbage,
+  broken street light, open drain, waterlogging, stray animals, encroachment, damaged
+  park, etc.); no if it shows something else (selfie, person, document, screenshot,
+  logo, food, indoor room, an object with no public problem); unclear if too dark/blurry
+- photo_shows: what the photo actually shows, max 12 words
+- category: exactly one of these keys:
+""" + category_guide() + """
+- title: 3-8 words, specific, e.g. "Garbage pile beside bus stop"
+- description: 1-3 short factual sentences for officials: what is visible, how big,
+  any visible risk. No guesses about causes, dates or people. No personal details."""

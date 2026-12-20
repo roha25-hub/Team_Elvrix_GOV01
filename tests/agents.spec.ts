@@ -2,13 +2,13 @@ import { test, expect } from "@playwright/test";
 import { mockService } from "../src/services/mock";
 import { signIn } from "./session";
 const demo = "http://127.0.0.1:5182/agents";
-test("inspect all seven stages, uncertainty, retry and approval", async ({
+test("inspect all eight stages, uncertainty, retry and approval", async ({
   page,
 }) => {
   await page.goto(demo);
   await expect(page.getByText(/Simulated execution/)).toBeVisible();
   const stages = page.locator(".cc-path button");
-  await expect(stages).toHaveCount(7);
+  await expect(stages).toHaveCount(8); // 7 workflow stages + Watchdog check
   for (const button of await stages.all()) {
     await button.click();
     await expect(button).toHaveAttribute("aria-pressed", "true");

@@ -33,6 +33,68 @@ test("demo reports can be tracked and opened after reload", async ({
     "Water running since Monday",
   );
 });
+test("AI Snap drafts a report from one photo and submits it", async ({
+  page,
+}) => {
+  await signIn(page, "citizen");
+  const [sample] = await mockService.list("citizen");
+  let snapType = "";
+  let sent: Record<string, unknown> | undefined;
+  await page.route("**/api/v1/reports/snap*", async (route) => {
+    snapType = route.request().headers()["content-type"];
+    await route.fulfill({
+      json: {
+        category: "light",
+        categoryLabel: "Street lights",
+        title: "Street light not working",
+        description: "The street light is off at night.",
+        photoShows: "a street light pole at night",
+        location: "Ramdaspeth, Nagpur, Maharashtra",
+        lat: 21.1466,
+        lng: 79.0849,
+        locationSource: "photo",
+        takenAt: "2026-12-20T04:14:34+05:30",
+        warnings: [],
+        photo: "data:image/jpeg;base64,/9j/4AAQ",
+        token: "signed.token",
+      },
+    });
+  });
+  await page.route("**/api/v1/reports", async (route) => {
+    sent = route.request().postDataJSON();
+    await route.fulfill({
+      status: 201,
+      json: { ...sample, id: "CR-2002", linked: false },
+    });
+  });
+  await page.goto("/report");
+  await expect(page.getByRole("button", { name: "AI Snap" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  // tiny valid JPEG
+  const jpeg = Buffer.from(
+    "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAIAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDymiiiukk//9k=",
+    "base64",
+  );
+  await page
+    .getByLabel("Evidence photo")
+    .setInputFiles({ name: "light.jpg", mimeType: "image/jpeg", buffer: jpeg });
+  await expect(page.getByText("Location from the photo's GPS")).toBeVisible();
+  await expect(page.getByLabel("Issue title")).toHaveValue(
+    "Street light not working",
+  );
+  expect(snapType).toBe("image/jpeg");
+  await page.getByRole("button", { name: "Submit report" }).click();
+  await expect(page).toHaveURL(/created=CR-2002/);
+  expect(sent).toMatchObject({
+    category: "light",
+    location: "Ramdaspeth, Nagpur, Maharashtra",
+    lat: 21.1466,
+    lng: 79.0849,
+    snapToken: "signed.token",
+  });
+});
 test("HTTP mode submits a report to the API", async ({ page }) => {
   await signIn(page, "citizen");
   const [sample] = await mockService.list("citizen");
@@ -52,6 +114,7 @@ test("HTTP mode submits a report to the API", async ({ page }) => {
     .getByRole("main")
     .getByRole("link", { name: "Report an Issue", exact: true })
     .click();
+  await page.getByRole("button", { name: "Fill the form" }).click();
   await page.getByLabel("Category").selectOption("road");
   await page.getByLabel("Issue title").fill("Pothole");
   await page.getByLabel("Location").fill("Sample road");
@@ -66,7 +129,9 @@ test("HTTP mode submits a report to the API", async ({ page }) => {
   });
 });
 
-test("protected pages send signed-out visitors to sign in", async ({ page }) => {
+test("protected pages send signed-out visitors to sign in", async ({
+  page,
+}) => {
   await signedOut(page);
   await page.goto("/officer");
   await expect(page).toHaveURL(/\/login\?next=%2Fofficer/);
@@ -109,6 +174,7 @@ test("registration verifies the phone with an OTP", async ({ page }) => {
   await page.getByRole("textbox", { name: "Mobile number" }).fill("9876543210");
   await page.getByLabel("Aadhaar number").fill("234567890123");
   await expect(page.getByLabel("Aadhaar number")).toHaveValue("2345 6789 0123");
+  await page.getByLabel("Email").fill("asha@example.com");
   await page.getByRole("checkbox").check();
   await page.getByRole("button", { name: "Send verification code" }).click();
   await expect(page.getByText("Your code is 123456")).toBeVisible();
@@ -120,6 +186,28 @@ test("registration verifies the phone with an OTP", async ({ page }) => {
     phone: "9876543210",
     name: "Asha Patil",
     aadhaar: "234567890123",
+    email: "asha@example.com",
     consent: true,
   });
+});
+test("sign-in says where the emailed code went", async ({ page }) => {
+  await signedOut(page);
+  await page.route("**/api/v1/auth/otp/request", (route) =>
+    route.fulfill({
+      json: {
+        challengeId: "c2",
+        phone: "+91 ******3210",
+        expiresInSeconds: 300,
+        channel: "email",
+        sentTo: "as••••@example.com",
+      },
+    }),
+  );
+  await page.goto("/login");
+  await page.getByRole("textbox", { name: "Mobile number" }).fill("9876543210");
+  await page.getByRole("button", { name: "Send verification code" }).click();
+  await expect(
+    page.getByText(/We emailed a 6-digit code to as••••@example.com/),
+  ).toBeVisible();
+  await expect(page.locator(".auth-dev")).toHaveCount(0);
 });

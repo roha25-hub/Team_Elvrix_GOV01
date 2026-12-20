@@ -22,6 +22,7 @@ import { DecisionDialog } from "./DecisionDialog";
 import { Priority } from "./QueueList";
 import { DueBadge } from "@/features/DueBadge";
 import { PhotoCheckNote } from "@/features/PhotoCheckNote";
+import { HistoryIntegrity } from "@/features/HistoryIntegrity";
 import { OlostepSource } from "@/features/OlostepSource";
 import { EvidenceViewer } from "@/components/EvidenceViewer";
 import { Reveal } from "@/components/Feedback";
@@ -187,6 +188,7 @@ export function OfficerCase({ g }: { g: Grievance }) {
             {demo && (
               <p>Demo history only. Agent and staff entries are simulated.</p>
             )}
+            <HistoryIntegrity g={g} />
             {g.history?.length ? (
               <ol>
                 {[...g.history].reverse().map((item, i) => (

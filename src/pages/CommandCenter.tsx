@@ -9,16 +9,19 @@ import {
   ArrowUpRight,
   RefreshCw,
   Landmark,
+  Radar,
 } from "lucide-react";
 import { demo, useOperations } from "@/hooks/useGrievances";
 import { Button } from "@/components/ui/button";
 import { Execution } from "@/features/agents/Execution";
 import { Analytics, Audit } from "@/features/agents/Insights";
+import { Watchdog } from "@/features/agents/Watchdog";
 import { WorkspaceAccessError } from "@/services/http";
 import "@/styles/command.css";
 const CivicMap = lazy(() => import("@/features/agents/CivicMap"));
 const views = [
   ["execution", "Execution", Activity],
+  ["watchdog", "Watchdog", Radar],
   ["map", "Civic map", Map],
   ["analytics", "Analytics", ChartColumn],
   ["audit", "Security & audit", ShieldCheck],
@@ -106,7 +109,9 @@ export default function CommandCenter() {
             </Link>
           ))}
         </nav>
-        {isPending ? (
+        {view === "watchdog" ? (
+          <Watchdog />
+        ) : isPending ? (
           <LoadingRows label="Loading operations…" />
         ) : isError ? (
           <div role="alert" className="state">

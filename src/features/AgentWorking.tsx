@@ -15,8 +15,18 @@ import "@/styles/realworld.css";
  * Shown while the intake agent processes a report (one request, usually 3-10 s).
  * The steps are the real ones the backend runs, in order; their timing here is approximate.
  */
-export function AgentWorking({ photo }: { photo: boolean }) {
-  const steps = [
+type Step = readonly [string, string, typeof Check];
+
+export function AgentWorking({
+  photo,
+  title = "The CivicResolve agent is working on your report…",
+  steps: custom,
+}: {
+  photo?: boolean;
+  title?: string;
+  steps?: readonly Step[];
+}) {
+  const steps: readonly Step[] = custom ?? [
     ["Reading your report", "Gemini", FileSearch],
     ...(photo
       ? ([
@@ -31,7 +41,7 @@ export function AgentWorking({ photo }: { photo: boolean }) {
       Landmark,
     ],
     ["Opening your case", "CivicResolve", FolderPlus],
-  ] as const;
+  ];
   const [current, setCurrent] = useState(0);
   useEffect(() => {
     const timer = setInterval(
@@ -42,7 +52,7 @@ export function AgentWorking({ photo }: { photo: boolean }) {
   }, [steps.length]);
   return (
     <div className="agent-working" role="status" aria-live="polite">
-      <strong>The CivicResolve agent is working on your report…</strong>
+      <strong>{title}</strong>
       <ol>
         {steps.map(([label, tool, Icon], i) => {
           const state =

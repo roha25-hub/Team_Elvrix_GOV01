@@ -11,7 +11,7 @@ from pydantic.alias_generators import to_camel
 
 from app.core.categories import Category
 
-Stage = Literal["intake", "classification", "duplicate", "routing", "ownership", "evidence", "approval"]
+Stage = Literal["intake", "classification", "duplicate", "routing", "ownership", "evidence", "approval", "watchdog"]
 StepState = Literal["Completed", "Pending", "Uncertain", "Failed", "Running", "Blocked"]
 Status = Literal["In progress", "Under review", "Awaiting approval", "Closed", "Reopened"]
 
@@ -79,6 +79,54 @@ class PhotoCheck(CamelModel):
     note: str | None = None
 
 
+class TrackerStage(CamelModel):
+    key: Literal["reported", "checked", "routed", "accepted", "work", "proof", "closed"]
+    label: str
+    state: Literal["done", "current", "todo", "problem"]
+    detail: str | None = None
+    at: dt.datetime | None = None
+
+
+class TrackerHolder(CamelModel):
+    who: str
+    waiting_for: str
+    since: dt.datetime
+
+
+class TrackerWork(CamelModel):
+    item: str
+    status: Literal["open", "submitted", "done"]
+
+
+class TrackerTransfer(CamelModel):
+    from_: str = Field(alias="from")
+    to: str
+    at: dt.datetime
+
+
+class TrackerFlag(CamelModel):
+    kind: Literal["overdue", "sla_risk", "ping_pong", "reopened", "proof_rejected"]
+    message: str
+
+
+class Tracker(CamelModel):
+    """Live case tracker: built from recorded steps and history, no AI."""
+    stages: list[TrackerStage]
+    current: str | None = None
+    holder: TrackerHolder | None = None
+    work: list[TrackerWork]
+    transfers: list[TrackerTransfer]
+    flags: list[TrackerFlag]
+    due_at: dt.datetime | None = None
+    updated_at: dt.datetime
+
+
+class HistoryIntegrity(CamelModel):
+    ok: bool               # every history entry matches its SHA-256 chain
+    entries: int
+    head: str | None = None  # hash of the latest entry (a fingerprint of the whole history)
+
+
 class Grievance(CamelModel):
     id: str = Field(min_length=1)
     title: str = Field(min_length=1)
@@ -86,6 +134,8 @@ class Grievance(CamelModel):
     photo: str | None = None
     dispute: DisputeOut | None = None
     history: list[HistoryEvent] | None = None
+    history_integrity: HistoryIntegrity | None = None
+    tracker: Tracker | None = None
     priority: Literal["High", "Medium", "Low"] | None = None
     assignee: str | None = None
     reported_at: dt.datetime | None = None

@@ -5,6 +5,7 @@ import { canDispute } from "@/utils/categories";
 import { categoryIcons as icons } from "@/utils/categoryIcons";
 import { Reveal } from "@/components/Feedback";
 import { Panel } from "@/components/Panel";
+import { CaseTracker, TrackerLine } from "@/features/CaseTracker";
 const date = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "short",
@@ -45,6 +46,7 @@ export function RecordRow({
                   <MapPin size={13} />
                   {g.location}
                 </span>
+                {!officer && g.tracker && <TrackerLine t={g.tracker} />}
               </span>
             </span>
             <span className="dept">
@@ -82,26 +84,29 @@ export function RecordRow({
             Dispute resolution
           </Link>
         )}
-        <div className="guidance">
-          <strong>{officer ? "Next step" : "What happens next"}</strong>
-          <p>
-            {officer
-              ? (g.outstanding[0] ?? "Review case details.")
-              : {
-                  "Under review": g.confirmed
-                    ? "The department will inspect your report."
-                    : "The department needs to confirm ownership.",
-                  "In progress":
-                    "Check the outstanding work below. Once repairs are complete, review the evidence here.",
-                  "Awaiting approval":
-                    "Review the evidence below while an authorized official considers closure.",
-                  Closed:
-                    "Check the evidence and final approval below. Open full details to review your options.",
-                  Reopened:
-                    "The department must review the dispute and verify the repair again.",
-                }[g.status]}
-          </p>
-        </div>
+        {!officer && g.tracker && <CaseTracker g={g} />}
+        {(officer || !g.tracker) && (
+          <div className="guidance">
+            <strong>{officer ? "Next step" : "What happens next"}</strong>
+            <p>
+              {officer
+                ? (g.outstanding[0] ?? "Review case details.")
+                : {
+                    "Under review": g.confirmed
+                      ? "The department will inspect your report."
+                      : "The department needs to confirm ownership.",
+                    "In progress":
+                      "Check the outstanding work below. Once repairs are complete, review the evidence here.",
+                    "Awaiting approval":
+                      "Review the evidence below while an authorized official considers closure.",
+                    Closed:
+                      "Check the evidence and final approval below. Open full details to review your options.",
+                    Reopened:
+                      "The department must review the dispute and verify the repair again.",
+                  }[g.status]}
+            </p>
+          </div>
+        )}
         <dl>
           {g.description && (
             <>

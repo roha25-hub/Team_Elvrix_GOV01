@@ -28,6 +28,7 @@ import { LogOut } from "lucide-react";
 import { queues, type Queue } from "@/features/officer/model";
 import { QueueList } from "@/features/officer/QueueList";
 import { OfficerCase } from "@/features/officer/OfficerCase";
+import { DepartmentBanner } from "@/features/officer/DepartmentBanner";
 import { WorkspaceAccessError } from "@/services/http";
 import { Button } from "@/components/ui/button";
 import { NotificationBell } from "@/features/NotificationBell";
@@ -249,6 +250,7 @@ export function Officer() {
             )
           ) : (
             <>
+              {!demo && <DepartmentBanner cases={data} />}
               <div className="ops-heading">
                 <div>
                   <h1>{title}</h1>

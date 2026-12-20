@@ -3,6 +3,7 @@
 from pydantic import BaseModel, Field
 
 from app.agents.intake import ReportRejected, run_intake
+from app.agents.snap import verify_token
 from app.agents.recorder import add_event, save_steps, step
 from app.core.categories import SLA_HOURS_BY_SEVERITY
 from app.core.security import CurrentUser
@@ -20,6 +21,11 @@ class ReportIn(BaseModel):
     description: str = Field(min_length=5, max_length=1500)
     category: Category
     photo: str | None = Field(default=None, max_length=8_000_000)
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+    snap_token: str | None = Field(default=None, alias="snapToken", max_length=2000)
+
+    model_config = {"populate_by_name": True}
 
 
 class DisputeIn(BaseModel):
@@ -28,15 +34,24 @@ class DisputeIn(BaseModel):
 
 
 async def submit_report(user: CurrentUser, body: ReportIn) -> dict:
+    snap = None
     if body.photo:
-        clean_image(decode_data_url(body.photo))  # reject a bad photo before any AI work
+        raw = decode_data_url(body.photo)
+        clean_image(raw)  # reject a bad photo before any AI work
+        # Every photo must have passed the authenticity gate (AI Snap or /reports/photo-check).
+        snap = verify_token(body.snap_token, raw) if body.snap_token else None
+        if snap is None:
+            raise ActionError("This photo hasn't passed the photo check. Choose or take the photo again.", 422)
+    coords = (body.lat, body.lng) if body.lat is not None and body.lng is not None else None
     try:
         return await run_intake(
             user_id=user.id, title=body.title.strip(), description=body.description.strip(),
             category=body.category, location=body.location.strip(), photo=body.photo,
+            coords=coords, snap_note=snap.describe() if snap else None,
         )
     except ReportRejected as exc:
-        await record_audit("Invalid input", f"Intake agent stopped a report: {exc}"[:1000], actor_id=user.id)
+        detail = f" [{exc.evidence}]" if exc.evidence else ""
+        await record_audit("Invalid input", f"Intake agent stopped a report: {exc}{detail}"[:1000], actor_id=user.id)
         raise ActionError(str(exc), 422) from exc
 
 

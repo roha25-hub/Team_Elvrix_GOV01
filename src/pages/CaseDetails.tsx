@@ -19,8 +19,9 @@ import { categories, canDispute, formatDate } from "@/utils/categories";
 import { DueBadge } from "@/features/DueBadge";
 import { PhotoCheckNote } from "@/features/PhotoCheckNote";
 import { OlostepSource } from "@/features/OlostepSource";
+import { HistoryIntegrity } from "@/features/HistoryIntegrity";
 import "@/styles/realworld.css";
-import { Progress } from "@/features/Progress";
+import { CaseTracker } from "@/features/CaseTracker";
 import { EvidenceViewer } from "@/components/EvidenceViewer";
 import { hasSamplePhoto } from "@/features/SamplePhoto";
 import { blockers } from "@/features/officer/model";
@@ -100,7 +101,9 @@ function CaseView({ g }: { g: Grievance }) {
             {g.contact && (
               <span>
                 Department contact:{" "}
-                <a href={"tel:" + g.contact.replace(/[^\d+]/g, "")}>{g.contact}</a>
+                <a href={"tel:" + g.contact.replace(/[^\d+]/g, "")}>
+                  {g.contact}
+                </a>
               </span>
             )}
           </div>
@@ -114,7 +117,7 @@ function CaseView({ g }: { g: Grievance }) {
           {confirmation}
         </p>
       )}
-      <Progress g={g} />
+      <CaseTracker g={g} />
       <div className="case-grid">
         <div className="case-body">
           <section className="card">
@@ -291,6 +294,7 @@ function CaseView({ g }: { g: Grievance }) {
               ? "Demo history only. Agent and department actions are simulated."
               : "Recorded case and agent actions."}
           </p>
+          <HistoryIntegrity g={g} />
           {g.history?.length ? (
             <ol>
               {g.history.map((item, i) => (

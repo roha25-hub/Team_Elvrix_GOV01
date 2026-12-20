@@ -27,6 +27,8 @@ export function useGrievances(workspace: Workspace) {
     queryFn: ({ signal }) => service.list(workspace, signal),
     retry: false,
     staleTime: 30000,
+    // The citizen's live tracker refreshes itself every minute.
+    ...(!demo && workspace === "citizen" ? { refetchInterval: 60000 } : {}),
     ...(!demo && workspace === "officer"
       ? { gcTime: 0, refetchOnMount: "always" as const }
       : {}),

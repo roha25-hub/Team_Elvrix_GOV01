@@ -19,6 +19,8 @@ class Triage(BaseModel):
     routing_reason: str
     photo_matches: Literal["yes", "no", "unclear", "no_photo"]
     photo_shows: str
+    image_kind: Literal["camera_photo", "ai_generated_or_artwork", "screenshot_or_edited", "no_photo"]
+    image_quality: Literal["clear", "blurry", "too_dark", "cropped_or_partial", "no_photo"]
 
 
 class DuplicateVerdict(BaseModel):
@@ -42,3 +44,13 @@ class HandoverNote(BaseModel):
     key_facts: list[str]
     open_work: list[str]
     cautions: list[str]
+
+
+class SnapDraft(BaseModel):
+    image_kind: Literal["camera_photo", "ai_generated_or_artwork", "screenshot_or_edited", "no_photo"]
+    image_quality: Literal["clear", "blurry", "too_dark", "cropped_or_partial", "no_photo"]
+    shows_civic_issue: Literal["yes", "no", "unclear"]
+    photo_shows: str
+    category: Category
+    title: str
+    description: str

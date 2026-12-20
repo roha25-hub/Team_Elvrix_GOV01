@@ -37,6 +37,12 @@ class Settings(BaseSettings):
     twilio_auth_token: SecretStr | None = None
     twilio_from_number: str | None = None
     dev_fake_role: Role | None = None
+    # Email OTP (free with Gmail: SMTP_USER = the Gmail address, SMTP_PASSWORD = a Gmail app password)
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    smtp_user: str | None = None
+    smtp_password: SecretStr | None = None
+    mail_from: str | None = None
     notify_by_sms: bool = False                  # also text citizens when their case changes (costs SMS credit)
 
     # LLM: Gemini free tier only. Each model in the chain has its own free quota.
@@ -61,6 +67,7 @@ class Settings(BaseSettings):
 
     # Deadlines: how often late cases are checked and escalated
     sla_check_minutes: int = 10
+    watchdog_minutes: int = 60                   # automatic Watchdog cycle
 
     @property
     def is_dev(self) -> bool:
@@ -77,6 +84,10 @@ class Settings(BaseSettings):
     @property
     def olostep_domain_list(self) -> list[str]:
         return [d.strip().lower().lstrip(".") for d in self.olostep_allowed_domains.split(",") if d.strip()]
+
+    @property
+    def email_otp_enabled(self) -> bool:
+        return bool(self.smtp_user and self.smtp_password)
 
     @property
     def show_dev_otp(self) -> bool:
@@ -100,8 +111,9 @@ class Settings(BaseSettings):
                 raise ValueError("CORS_ORIGINS must list exact origins in production")
             if self.app_secret is None:
                 raise ValueError("APP_SECRET is required in production")
-            if self.sms_provider == "console":
-                raise ValueError("SMS_PROVIDER=console is for development only")
+            if self.sms_provider == "console" and not self.email_otp_enabled:
+                raise ValueError("Production needs a way to deliver sign-in codes: set SMTP_USER/SMTP_PASSWORD "
+                                 "(email codes) or SMS_PROVIDER=twilio")
         return self
 
 

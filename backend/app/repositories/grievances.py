@@ -28,6 +28,13 @@ select
      where r.incident_id = i.id and r.photo_id is not null order by r.created_at limit 1) as photo_check,
   coalesce((select json_agg(json_build_object('d', s.description, 's', s.status) order by s.created_at)
      from public.scope_items s where s.incident_id = i.id), '[]'::json) as scope,
+  coalesce((select json_agg(json_build_object('from', fd.name, 'to', td.name, 'at', t.transferred_at,
+                                              'accepted', t.accepted_at) order by t.transferred_at)
+     from public.ownership_transfers t
+     left join public.departments fd on fd.id = t.from_department_id
+     left join public.departments td on td.id = t.to_department_id
+     where t.incident_id = i.id), '[]'::json) as transfers,
+  i.approved_at,
   (select row_to_json(e) from (
      select ev.summary, ev.location_text, ev.submitted_at, ev.photo_id, ev.verdict
      from public.evidence ev where ev.incident_id = i.id order by ev.submitted_at desc limit 1) e) as latest_evidence,
@@ -38,6 +45,9 @@ select
   coalesce((select json_agg(json_build_object('at', ce.at, 'actor', ce.actor, 'message', ce.message)
               order by ce.at, ce.id)
      from public.case_events ce where ce.incident_id = i.id), '[]'::json) as history,
+  (select json_build_object('ok', v.ok, 'entries', v.entries, 'head',
+            (select h.hash from public.case_events h where h.incident_id = i.id order by h.id desc limit 1))
+     from public.verify_case_chain(i.id) v) as chain,
   coalesce((select json_agg(json_build_object('step', st.step, 'at', st.at, 'state', st.state,
               'summary', st.summary, 'tool', st.tool, 'evidence', st.evidence, 'retry', st.retry)
               order by st.at, st.id)

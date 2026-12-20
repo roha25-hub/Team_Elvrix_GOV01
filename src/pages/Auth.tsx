@@ -78,6 +78,7 @@ export function Auth({ mode }: { mode: Mode }) {
       phone,
       name,
       aadhaar,
+      email: String(form.get("email") ?? "").trim(),
       consent: form.has("consent"),
     });
   }
@@ -188,7 +189,29 @@ export function Auth({ mode }: { mode: Mode }) {
                 />
               </span>
             </label>
-            <small id="phone-help">We send a one-time code to this number.</small>
+            <small id="phone-help">
+              {register
+                ? "Your mobile number is your account ID."
+                : "We send a one-time code to the email linked to this number."}
+            </small>
+            {register && (
+              <label>
+                Email
+                <input
+                  name="email"
+                  type="email"
+                  required
+                  maxLength={120}
+                  autoComplete="email"
+                  placeholder="you@example.com"
+                  aria-describedby="email-help"
+                />
+                <small id="email-help">
+                  Your one-time sign-in codes are sent here. Free, no SMS
+                  charges.
+                </small>
+              </label>
+            )}
             {register && (
               <>
                 <label>
@@ -231,14 +254,24 @@ export function Auth({ mode }: { mode: Mode }) {
               {register ? (
                 <>
                   Already registered?{" "}
-                  <Link to={"/login" + (next ? "?next=" + encodeURIComponent(next) : "")}>
+                  <Link
+                    to={
+                      "/login" +
+                      (next ? "?next=" + encodeURIComponent(next) : "")
+                    }
+                  >
                     Sign in
                   </Link>
                 </>
               ) : (
                 <>
                   New citizen?{" "}
-                  <Link to={"/register" + (next ? "?next=" + encodeURIComponent(next) : "")}>
+                  <Link
+                    to={
+                      "/register" +
+                      (next ? "?next=" + encodeURIComponent(next) : "")
+                    }
+                  >
                     Create an account
                   </Link>
                 </>
@@ -251,7 +284,16 @@ export function Auth({ mode }: { mode: Mode }) {
               <h2>
                 <KeyRound size={20} /> Enter the code
               </h2>
-              <p>Sent to {challenge.phone}. It expires in 5 minutes.</p>
+              <p>
+                {challenge.channel === "email"
+                  ? "We emailed a 6-digit code to " +
+                    challenge.sentTo +
+                    ". Check your inbox (and spam folder)."
+                  : "Sent to " +
+                    (challenge.sentTo ?? challenge.phone) +
+                    "."}{" "}
+                It expires in 5 minutes.
+              </p>
             </div>
             {challenge.devCode && (
               <p className="auth-dev" role="status">
@@ -279,7 +321,11 @@ export function Auth({ mode }: { mode: Mode }) {
             </label>
             {error && <p role="alert">{error}</p>}
             <button className="action" disabled={busy}>
-              {busy ? "Verifying…" : register ? "Verify and create account" : "Verify and sign in"}
+              {busy
+                ? "Verifying…"
+                : register
+                  ? "Verify and create account"
+                  : "Verify and sign in"}
               <ArrowRight size={18} />
             </button>
             <p className="auth-switch">

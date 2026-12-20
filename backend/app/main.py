@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
+from app.agents import watchdog
 from app.api.v1 import api_router
 from app.core.config import get_settings
 from app.core.crypto import SecretNotConfigured
@@ -41,6 +42,7 @@ async def lifespan(app: FastAPI):
     try:
         await open_pool()
         background.append(asyncio.create_task(sla.run_forever(), name="deadline-check"))
+        background.append(asyncio.create_task(watchdog.run_forever(), name="watchdog"))
         await directory.resume_pending()
     except Exception:
         # Start anyway so /health works; DB routes answer 503 until it is reachable.
