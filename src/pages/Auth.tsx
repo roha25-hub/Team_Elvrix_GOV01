@@ -124,8 +124,8 @@ export function Auth({ mode }: { mode: Mode }) {
             <div>
               <Smartphone />
               <span>
-                <strong>One-time code</strong>A 6-digit code is sent by SMS. It
-                works once and expires in 5 minutes.
+                <strong>One-time code</strong>A 6-digit code is emailed to you.
+                It works once and expires in 5 minutes.
               </span>
             </div>
             {register && (
