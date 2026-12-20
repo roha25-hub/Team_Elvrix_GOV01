@@ -222,6 +222,22 @@ h1 {
   background: #eef1f5;
   color: #475467;
 }
+.highway {
+  background: #e7ecf7;
+  color: #334e8a;
+}
+.electricity {
+  background: #fff8d6;
+  color: #a16207;
+}
+.traffic {
+  background: #ffe9e0;
+  color: #c2410c;
+}
+.health {
+  background: #e3f6f1;
+  color: #0f766e;
+}
 strong {
   font-size: 15px;
   font-weight: 650;

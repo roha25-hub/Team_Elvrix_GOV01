@@ -16,13 +16,23 @@ import {
   History,
   CircleAlert,
   ListChecks,
+  Radar,
 } from "lucide-react";
 import type { Grievance } from "@/types/grievance";
 import { labels, stages, type Stage } from "@/types/operations";
 import { displayTime } from "./model";
 import { Reveal } from "@/components/Feedback";
 import { demo } from "@/hooks/useGrievances";
-const icons = [Inbox, Tags, CopyCheck, Route, Landmark, ScanSearch, UserCheck];
+const icons = [
+  Inbox,
+  Tags,
+  CopyCheck,
+  Route,
+  Landmark,
+  ScanSearch,
+  UserCheck,
+  Radar,
+];
 const descriptions: Record<Stage, string> = {
   intake: "Capture the report, its location and supporting material.",
   classification: "Determine the type of civic issue.",
@@ -31,6 +41,8 @@ const descriptions: Record<Stage, string> = {
   ownership: "Obtain confirmation from that department.",
   evidence: "Compare the repair record with the original complaint.",
   approval: "An authorized official reviews the proposed closure.",
+  watchdog:
+    "The Watchdog agent flags stalled cases: deadline at risk, overdue or department ping-pong.",
 };
 export function Execution({ cases }: { cases: Grievance[] }) {
   const [params, setParams] = useSearchParams();

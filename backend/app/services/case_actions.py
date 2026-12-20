@@ -187,9 +187,9 @@ async def _transfer(conn, user, case, action, note):
     if case["status"] == "awaiting_approval":
         await conn.execute("update public.scope_items set status = 'open' where incident_id = %s and status = 'proposed'", (case["id"],))
         await conn.execute("insert into public.scope_items (incident_id, description) values (%s, 'Reinspect the previous resolution')", (case["id"],))
-    new_status = "reopened" if case["status"] == "reopened" else "under_review"
+    new_status = "reopened" if case["status"] == "reopened" else "in_progress"
     await conn.execute(
-        """update public.incidents set department_id = %s, ownership_confirmed = false, assignee_id = null,
+        """update public.incidents set department_id = %s, ownership_confirmed = true, assignee_id = null,
                   status = %s::public.incident_status where id = %s""",
         (target["id"], new_status, case["id"]))
     await conn.execute(
@@ -207,7 +207,7 @@ async def _transfer(conn, user, case, action, note):
     await save_steps(conn, case["id"], [
         step("routing", "Completed", f"Re-routed to {target['name']} by {user.display_name}. Hand-over note prepared.",
              tool="Gemini" if handover["ai"] else None, evidence="; ".join(handover["key_facts"])[:1000] or None),
-        step("ownership", "Pending", f"Waiting for {target['name']} to accept ownership."),
+        step("ownership", "Completed", f"{target['name']} is now responsible; an officer is assigned automatically."),
     ])
 
 

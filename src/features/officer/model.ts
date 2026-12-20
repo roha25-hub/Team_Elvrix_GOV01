@@ -13,7 +13,7 @@ export const actions: Record<Decision, [string, string]> = {
   ],
   transfer: [
     "Transfer department",
-    "The receiving department must confirm ownership. This clears the assignment and returns any proposal for review.",
+    "The receiving department becomes responsible at once and an officer there is assigned automatically. Any submitted resolution goes back for review.",
   ],
   request: [
     "Request evidence",
@@ -95,10 +95,7 @@ export function nextStep(g: Grievance) {
 }
 export const queues = {
   all: ["Open cases", (g: Grievance) => g.status !== "Closed"],
-  overdue: [
-    "Overdue",
-    (g: Grievance) => g.status !== "Closed" && !!g.overdue,
-  ],
+  overdue: ["Overdue", (g: Grievance) => g.status !== "Closed" && !!g.overdue],
   pending: [
     "Pending assignments",
     (g: Grievance) => g.status !== "Closed" && g.assignee === null,

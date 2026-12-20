@@ -15,6 +15,7 @@ from app.db.pool import get_pool
 from app.services.audit import record_audit
 from app.services.case_actions import ActionError
 from app.services.directory import schedule_import
+from app.services.mailer import mask_email, normalize_email
 from app.services.identity import clean_name, mask_phone, normalize_phone
 from app.services.olostep import DisallowedUrl, ensure_allowed_url
 
@@ -49,12 +50,14 @@ class StaffIn(BaseModel):
     phone: str = Field(min_length=10, max_length=16)
     role: str = Field(pattern="^(officer|approver|admin)$")
     departmentId: UUID | None = None
+    email: str | None = Field(default=None, max_length=120)   # sign-in codes go here
 
 
 class StaffPatch(BaseModel):
     role: str | None = Field(default=None, pattern="^(officer|approver|admin)$")
     departmentId: UUID | None = None
     active: bool | None = None
+    email: str | None = Field(default=None, max_length=120)
 
 
 def _audit(user: CurrentUser, summary: str, ip: str | None, meta: dict | None = None):
@@ -202,7 +205,7 @@ async def update_department(user: CurrentUser, department_id: UUID, body: Depart
 async def staff() -> list[dict]:
     async with get_pool().connection() as conn:
         cur = await conn.execute(
-            """select p.id, p.full_name, p.phone, p.role::text as role, p.is_active, p.department_id,
+            """select p.id, p.full_name, p.phone, p.email, p.role::text as role, p.is_active, p.department_id,
                       d.name as department, j.city,
                       (select max(s.created_at) from public.sessions s where s.user_id = p.id) as last_login
                from public.profiles p
@@ -214,7 +217,25 @@ async def staff() -> list[dict]:
     return [{"id": str(r["id"]), "name": r["full_name"], "phone": mask_phone(r["phone"]) if r["phone"] else None,
              "role": r["role"], "active": r["is_active"], "departmentId": str(r["department_id"]) if r["department_id"] else None,
              "department": r["department"], "city": r["city"],
+             "email": mask_email(r["email"]) if r["email"] else None,
              "lastLogin": r["last_login"].isoformat() if r["last_login"] else None} for r in rows]
+
+
+def _staff_email(value: str | None) -> str | None:
+    if not (value or "").strip():
+        return None
+    try:
+        return normalize_email(value or "")
+    except ValueError as exc:
+        raise ActionError(str(exc), 422) from exc
+
+
+async def _email_free(conn, email: str | None, except_id: UUID | None = None) -> None:
+    if email:
+        cur = await conn.execute("select 1 from public.profiles where lower(email) = %s and id is distinct from %s",
+                                 (email, except_id))
+        if await cur.fetchone():
+            raise ActionError("This email is already used by another account.", 409)
 
 
 async def add_staff(user: CurrentUser, body: StaffIn, ip: str | None) -> dict:
@@ -222,7 +243,9 @@ async def add_staff(user: CurrentUser, body: StaffIn, ip: str | None) -> dict:
     if body.role == "officer" and body.departmentId is None:
         raise ActionError("Choose the officer's department.", 422)
     department_id = body.departmentId if body.role == "officer" else None
+    email = _staff_email(body.email)
     async with get_pool().connection() as conn:
+        await _email_free(conn, email)
         cur = await conn.execute("select role::text as role from public.profiles where phone = %s", (phone,))
         existing = await cur.fetchone()
         if existing and existing["role"] == "citizen":
@@ -230,8 +253,8 @@ async def add_staff(user: CurrentUser, body: StaffIn, ip: str | None) -> dict:
         if existing:
             raise ActionError("A staff account with this number already exists. Edit it in the staff list instead.", 409)
         cur = await conn.execute(
-            """insert into public.profiles (phone, full_name, role, department_id)
-               values (%s, %s, %s::public.app_role, %s) returning id""", (phone, name, body.role, department_id))
+            """insert into public.profiles (phone, full_name, role, department_id, email)
+               values (%s, %s, %s::public.app_role, %s, %s) returning id""", (phone, name, body.role, department_id, email))
         staff_id = (await cur.fetchone())["id"]
     await _audit(user, f"Created staff account {name} ({mask_phone(phone)}) as {body.role}", ip)
     return {"id": str(staff_id)}
@@ -256,6 +279,11 @@ async def update_staff(user: CurrentUser, staff_id: UUID, body: StaffPatch, ip: 
             elif department_id is None:
                 raise ActionError("Officers need a department.", 422)
             active = changes.get("active")
+            if "email" in changes:
+                email = _staff_email(changes["email"])
+                await _email_free(conn, email, staff_id)
+                await conn.execute("update public.profiles set email = %s, email_verified_at = null where id = %s",
+                                   (email, staff_id))
             await conn.execute(
                 """update public.profiles set role = %s::public.app_role, department_id = %s,
                           is_active = coalesce(%s, is_active) where id = %s""",

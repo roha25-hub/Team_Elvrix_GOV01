@@ -26,9 +26,10 @@ export class ApiError extends Error {
   }
 }
 
-export const apiBase = (
-  import.meta.env.VITE_API_BASE_URL || "/api/v1"
-).replace(/\/$/, "");
+export const apiBase = (import.meta.env.VITE_API_BASE_URL || "/api/v1").replace(
+  /\/$/,
+  "",
+);
 
 /** The session cookie is HttpOnly and same-origin (Vite proxy / host rewrite). */
 const init: RequestInit = { credentials: "same-origin" };
@@ -76,15 +77,78 @@ async function post<T>(
   return (await response.json()) as T;
 }
 
+export const snapDraft = z.object({
+  category: z.string(),
+  categoryLabel: z.string(),
+  title: z.string(),
+  description: z.string(),
+  photoShows: z.string(),
+  location: z.string(),
+  lat: z.number().nullable(),
+  lng: z.number().nullable(),
+  locationSource: z.enum(["photo", "device", "none"]),
+  takenAt: z.string().nullable(),
+  warnings: z.array(z.string()),
+  photo: z.string(),
+  token: z.string(),
+});
+export type SnapDraft = z.infer<typeof snapDraft>;
+
+/** AI Snap: sends the ORIGINAL photo (camera time + GPS intact); nothing is saved yet. */
+export async function analyseSnap(
+  photo: Blob,
+  device?: [number, number],
+): Promise<SnapDraft> {
+  const query = device
+    ? "?lat=" + device[0].toFixed(6) + "&lng=" + device[1].toFixed(6)
+    : "";
+  const response = await fetch(apiBase + "/reports/snap" + query, {
+    ...init,
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": photo.type || "image/jpeg",
+    },
+    body: photo,
+  });
+  if (!response.ok) throw await failure(response);
+  return snapDraft.parse(await response.json());
+}
+
+const photoChecked = z.object({
+  photo: z.string(),
+  token: z.string(),
+  takenAt: z.string().nullable(),
+});
+export type PhotoChecked = z.infer<typeof photoChecked>;
+
+/** Report form: the photo authenticity gate (AI labels, cropping, size). Nothing is saved. */
+export async function checkPhoto(photo: Blob): Promise<PhotoChecked> {
+  const response = await fetch(apiBase + "/reports/photo-check", {
+    ...init,
+    method: "POST",
+    headers: {
+      Accept: "application/json",
+      "Content-Type": photo.type || "image/jpeg",
+    },
+    body: photo,
+  });
+  if (!response.ok) throw await failure(response);
+  return photoChecked.parse(await response.json());
+}
+
 export function httpService(base: string): Required<GrievanceService> {
   const root = base.replace(/\/$/, "");
   return {
     async list(workspace, signal) {
-      const response = await fetch(root + "/grievances?workspace=" + workspace, {
-        ...init,
-        signal,
-        headers: { Accept: "application/json" },
-      });
+      const response = await fetch(
+        root + "/grievances?workspace=" + workspace,
+        {
+          ...init,
+          signal,
+          headers: { Accept: "application/json" },
+        },
+      );
       if (response.status === 401 || response.status === 403)
         throw new WorkspaceAccessError(response.status);
       if (!response.ok) throw await failure(response);
@@ -124,6 +188,7 @@ export const sessionUser = z.object({
   aadhaar: z.string().nullable(),
   role: z.enum(["citizen", "officer", "approver", "admin"]),
   department: z.string().nullable(),
+  email: z.string().nullable().optional(),
 });
 export type SessionUser = z.infer<typeof sessionUser>;
 
@@ -131,6 +196,9 @@ const challenge = z.object({
   challengeId: z.string(),
   phone: z.string(),
   expiresInSeconds: z.number(),
+  /** Where the code was sent: the account's email (masked) or phone. */
+  channel: z.enum(["email", "sms"]).optional(),
+  sentTo: z.string().optional(),
   devCode: z.string().optional(),
   devNote: z.string().optional(),
 });
@@ -143,6 +211,7 @@ export type OtpRequest =
       phone: string;
       name: string;
       aadhaar: string;
+      email: string;
       consent: boolean;
     };
 
@@ -240,8 +309,16 @@ const city = z.object({
   departments: z.number(),
   openCases: z.number(),
   unrouted: z.number(),
-  stage: z.enum(["website", "map", "read", "match", "contacts", "save"]).nullable(),
-  log: z.array(z.object({ stage: z.string().nullable(), message: z.string(), at: z.string() })),
+  stage: z
+    .enum(["website", "map", "read", "match", "contacts", "save"])
+    .nullable(),
+  log: z.array(
+    z.object({
+      stage: z.string().nullable(),
+      message: z.string(),
+      at: z.string(),
+    }),
+  ),
 });
 const overview = z.object({
   totals: z.object({
@@ -280,6 +357,7 @@ const staffMember = z.object({
   departmentId: z.string().nullable(),
   department: z.string().nullable(),
   city: z.string().nullable(),
+  email: z.string().nullable().optional(),
   lastLogin: z.string().nullable(),
 });
 export type City = z.infer<typeof city>;
@@ -287,6 +365,122 @@ export type Department = z.infer<typeof department>;
 export type StaffMember = z.infer<typeof staffMember>;
 export type Overview = z.infer<typeof overview>;
 export type StaffRole = StaffMember["role"];
+
+const watchdogFinding = z.object({
+  id: z.number(),
+  kind: z.enum(["sla_risk", "overdue", "ping_pong"]),
+  detail: z.string(),
+  brief: z
+    .object({
+      headline: z.string(),
+      situation: z.string(),
+      blockers: z.string(),
+      action: z.string(),
+      urgency: z.enum(["high", "medium", "low"]),
+      notices: z.array(
+        z.object({ type: z.string(), summary: z.string(), source: z.string() }),
+      ),
+      noticesChecked: z.boolean(),
+    })
+    .nullable(),
+  at: z.string(),
+  ref: z.string(),
+  title: z.string(),
+  status: z.string(),
+  department: z.string().nullable(),
+  recommended: z.string().nullable(),
+  recommendedSource: z.string().nullable(),
+});
+const watchdogOverview = z.object({
+  everyMinutes: z.number(),
+  runs: z.array(
+    z.object({
+      id: z.string(),
+      startedAt: z.string(),
+      finishedAt: z.string().nullable(),
+      trigger: z.enum(["scheduled", "manual"]),
+      by: z.string().nullable(),
+      scanned: z.number(),
+      flagged: z.number(),
+      briefs: z.number(),
+      credits: z.number(),
+    }),
+  ),
+  findings: z.array(watchdogFinding),
+});
+const watchdogRun = watchdogOverview.extend({
+  result: z.object({
+    scanned: z.number(),
+    newFindings: z.number(),
+    briefs: z.number(),
+    credits: z.number(),
+    citiesChecked: z.array(z.string()),
+  }),
+});
+export type WatchdogOverview = z.infer<typeof watchdogOverview>;
+export type WatchdogFinding = z.infer<typeof watchdogFinding>;
+export type WatchdogRun = z.infer<typeof watchdogRun>;
+
+const resolveResult = z.object({
+  result: z.object({
+    ref: z.string(),
+    report: z.string(),
+    photoShows: z.string(),
+    covered: z.array(z.string()),
+    samePlace: z.string(),
+    locationSource: z.string(),
+  }),
+});
+export type ResolveResult = z.infer<typeof resolveResult>["result"];
+
+/** Officer "Snap the fix": the ORIGINAL repair photo; the agent writes and submits the report. */
+export async function resolveWithPhoto(
+  ref: string,
+  photo: Blob,
+  device?: [number, number],
+): Promise<ResolveResult> {
+  const query = device
+    ? "?lat=" + device[0].toFixed(6) + "&lng=" + device[1].toFixed(6)
+    : "";
+  const response = await fetch(
+    apiBase + "/cases/" + encodeURIComponent(ref) + "/resolve-snap" + query,
+    {
+      ...init,
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": photo.type || "image/jpeg",
+      },
+      body: photo,
+    },
+  );
+  if (!response.ok) throw await failure(response);
+  return resolveResult.parse(await response.json()).result;
+}
+
+export const watchdogApi = {
+  async status(signal?: AbortSignal): Promise<WatchdogOverview> {
+    return watchdogOverview.parse(await get("/watchdog", signal));
+  },
+  async run(): Promise<WatchdogRun> {
+    return watchdogRun.parse(await post(apiBase, "/watchdog/run", {}));
+  },
+};
+
+const integrity = z.object({
+  ok: z.boolean(),
+  cases: z.object({
+    checked: z.number(),
+    entries: z.number(),
+    broken: z.array(z.string()),
+  }),
+  audit: z.object({ ok: z.boolean(), entries: z.number() }),
+});
+export const integrityApi = {
+  async check(signal?: AbortSignal) {
+    return integrity.parse(await get("/integrity", signal));
+  },
+};
 
 export const adminApi = {
   async overview(signal?: AbortSignal): Promise<Overview> {
@@ -296,12 +490,24 @@ export const adminApi = {
     return post(apiBase, "/admin/cities", input);
   },
   async reimport(id: string) {
-    return post(apiBase, "/admin/cities/" + encodeURIComponent(id) + "/import", {});
+    return post(
+      apiBase,
+      "/admin/cities/" + encodeURIComponent(id) + "/import",
+      {},
+    );
   },
-  async departments(cityId: string, signal?: AbortSignal): Promise<Department[]> {
+  async departments(
+    cityId: string,
+    signal?: AbortSignal,
+  ): Promise<Department[]> {
     return z
       .array(department)
-      .parse(await get("/admin/cities/" + encodeURIComponent(cityId) + "/departments", signal));
+      .parse(
+        await get(
+          "/admin/cities/" + encodeURIComponent(cityId) + "/departments",
+          signal,
+        ),
+      );
   },
   async addDepartment(input: {
     jurisdictionId: string;
@@ -330,13 +536,19 @@ export const adminApi = {
     name: string;
     phone: string;
     role: StaffRole;
+    email?: string;
     departmentId?: string;
   }) {
     return post(apiBase, "/admin/staff", input);
   },
   async updateStaff(
     id: string,
-    changes: Partial<{ role: StaffRole; departmentId: string; active: boolean }>,
+    changes: Partial<{
+      role: StaffRole;
+      email: string;
+      departmentId: string;
+      active: boolean;
+    }>,
   ) {
     return patch("/admin/staff/" + encodeURIComponent(id), changes);
   },

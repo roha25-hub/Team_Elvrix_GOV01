@@ -23,7 +23,8 @@ from app.agents.schemas import DuplicateVerdict, Triage
 from app.core.categories import CATEGORIES, SLA_HOURS_BY_SEVERITY
 from app.db.pool import get_pool
 from app.services.directory import ensure_jurisdiction, schedule_import
-from app.services.geo import locate
+from app.services import forensics
+from app.services.geo import Place, locate
 from app.services.assignment import assign_officer
 from app.services.llm import ImageInput, LLMUnavailable, get_gateway
 from app.services.media import CleanImage, clean_image, decode_data_url, store_clean
@@ -65,6 +66,9 @@ class IntakeState(TypedDict, total=False):
     description: str
     category_hint: str
     location_text: str
+    coords: tuple[float, float] | None
+    near: tuple[float, float] | None
+    snap_note: str | None
     photo: str | None
     redacted: str
     lat: float | None
@@ -78,6 +82,7 @@ class IntakeState(TypedDict, total=False):
     photo_check: str | None
     photo_note: str | None
     rejected: str | None
+    rejected_evidence: str | None
     triage: dict
     match: dict | None
     department: dict | None
@@ -92,7 +97,11 @@ class IntakeState(TypedDict, total=False):
 
 async def intake(state: IntakeState) -> dict:
     steps = list(state.get("steps", []))
-    place = await locate(state["location_text"])
+    coords = state.get("coords")
+    if coords:
+        place = await locate(f"{coords[0]}, {coords[1]}") or Place(coords[0], coords[1], None, None, state["location_text"])
+    else:
+        place = await locate(state["location_text"], state.get("near"))
     async with get_pool().connection() as conn:
         jurisdiction = None
         if place and place.city:
@@ -126,7 +135,8 @@ async def intake(state: IntakeState) -> dict:
     steps.append(step(
         "intake", "Completed" if place else "Uncertain",
         f"Report received from a verified citizen. Location: {where}. Authority: {authority}.",
-        tool="OpenStreetMap geocoder", evidence="Photo attached" if image else "No photo attached",
+        tool="OpenStreetMap geocoder",
+        evidence=state.get("snap_note") or ("Photo attached" if image else "No photo attached"),
     ))
     return {
         "redacted": redact(state["description"]),
@@ -171,6 +181,11 @@ async def classify(state: IntakeState) -> dict:
         ))
         if photo:
             shows = result.photo_shows.strip()[:120] or "something else"
+            visual = forensics.visual_verdict(result.image_kind, result.image_quality)
+            if visual.blocked:
+                # STOP before anything is saved: AI-made, edited, blurry, dark or cropped photo.
+                return {"triage": triage, "steps": steps, "photo_check": "blocked", "rejected": visual.reason,
+                        "rejected_evidence": f"{visual.kind}: {visual.evidence}; photo shows {shows}"}
             if result.photo_matches == "no":
                 # STOP: no duplicate check, no routing, no case. The citizen fixes the photo first.
                 return {"triage": triage, "steps": steps, "photo_check": "mismatch",
@@ -296,7 +311,10 @@ async def ownership(state: IntakeState) -> dict:
     steps = list(state["steps"])
     department = state.get("department")
     if department:
-        steps.append(step("ownership", "Pending", f"Waiting for {department['name']} to accept ownership."))
+        steps.append(step("ownership", "Completed",
+                          f"Ownership confirmed automatically: {department['name']} handles this type of complaint "
+                          "according to the city's official department directory. An officer is assigned next.",
+                          tool="Official directory (Olostep) + routing rules"))
     else:
         steps.append(step("ownership", "Blocked", "Waiting for an official to assign a department."))
     return {"steps": steps}
@@ -310,17 +328,19 @@ async def persist_new(state: IntakeState) -> dict:
             cur = await conn.execute(
                 f"""insert into public.incidents
                       (title, summary, category, sub_issue, severity, status, jurisdiction_id, department_id,
-                       location_text, location, agent_recommendation, due_at)
+                       location_text, location, agent_recommendation, due_at, ownership_confirmed)
                     values (%(title)s, %(summary)s, %(category)s::public.issue_category, %(sub_issue)s,
-                            %(severity)s::public.severity, 'under_review', %(jurisdiction_id)s, %(department_id)s,
-                            %(location_text)s, {_POINT}, %(note)s, now() + make_interval(hours => %(sla)s))
+                            %(severity)s::public.severity, %(status)s::public.incident_status, %(jurisdiction_id)s, %(department_id)s,
+                            %(location_text)s, {_POINT}, %(note)s, now() + make_interval(hours => %(sla)s), %(owned)s)
                     returning id, ref""",
                 {**point, "title": state["title"][:160], "summary": triage["summary"], "category": triage["category"],
                  "sub_issue": triage["sub_issue"], "severity": triage["severity"],
                  "jurisdiction_id": state["jurisdiction"]["id"] if state.get("jurisdiction") else None,
                  "department_id": department["id"] if department else None,
                  "location_text": state["location_text"][:300], "note": state.get("routing_note"),
-                 "sla": (department or {}).get("sla_hours") or SLA_HOURS_BY_SEVERITY[triage["severity"]]},
+                 "sla": (department or {}).get("sla_hours") or SLA_HOURS_BY_SEVERITY[triage["severity"]],
+                 # Routed from the official directory: the department owns it at once (no manual "accept").
+                 "status": "in_progress" if department else "under_review", "owned": bool(department)},
             )
             incident = await cur.fetchone()
             await _insert_report(conn, state, incident["id"], link_reason=None)
@@ -331,6 +351,9 @@ async def persist_new(state: IntakeState) -> dict:
             routed = f"routed to {department['name']}" if department else "awaiting manual routing"
             await add_event(conn, incident["id"], "Agent",
                             f"Classified as {triage['sub_issue']} ({triage['severity']} priority) and {routed}.")
+            if department:
+                await add_event(conn, incident["id"], "Agent",
+                                f"{department['name']} confirmed as responsible from the official department directory.")
             if match and match["status"] == "closed":
                 await conn.execute("update public.incidents set reopening_requested = true, version = version + 1 where id = %s", (match["id"],))
                 await add_event(conn, match["id"], "Agent",
@@ -422,14 +445,20 @@ intake_graph = _build()
 class ReportRejected(Exception):
     """The intake agent stopped the report (e.g. the photo does not show the problem)."""
 
+    def __init__(self, message: str, evidence: str | None = None) -> None:
+        super().__init__(message)
+        self.evidence = evidence
 
-async def run_intake(*, user_id: UUID, title: str, description: str, category: str, location: str, photo: str | None) -> dict:
+
+async def run_intake(*, user_id: UUID, title: str, description: str, category: str, location: str, photo: str | None,
+                     coords: tuple[float, float] | None = None, snap_note: str | None = None,
+                     near: tuple[float, float] | None = None) -> dict:
     final = await intake_graph.ainvoke({
         "user_id": user_id, "title": title, "description": description, "category_hint": category,
-        "location_text": location, "photo": photo, "steps": [],
+        "location_text": location, "photo": photo, "steps": [], "coords": coords, "snap_note": snap_note, "near": near,
     })
     if final.get("rejected"):
-        raise ReportRejected(final["rejected"])
+        raise ReportRejected(final["rejected"], final.get("rejected_evidence"))
     if final.get("start_import") and final.get("jurisdiction"):
         schedule_import(final["jurisdiction"]["id"])  # after the case is saved; runs in the background
     return {"ref": final["result_ref"], "linked": final.get("linked", False)}

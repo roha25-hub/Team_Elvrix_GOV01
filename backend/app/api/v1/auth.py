@@ -30,6 +30,7 @@ class OtpRequestIn(BaseModel):
     phone: str = Field(min_length=10, max_length=20)
     name: str | None = Field(default=None, max_length=80)
     aadhaar: str | None = Field(default=None, max_length=20)
+    email: str | None = Field(default=None, max_length=120)
     consent: bool = False
 
 
@@ -48,7 +49,7 @@ async def otp_request(request: Request, body: OtpRequestIn) -> dict:
     if body.purpose == "register" and not body.consent:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Please accept the consent statement to register.")
     return await request_otp(purpose=body.purpose, phone_raw=body.phone, name=body.name,
-                             aadhaar_raw=body.aadhaar, client_ip=_ip(request))
+                             aadhaar_raw=body.aadhaar, client_ip=_ip(request), email_raw=body.email)
 
 
 @router.post("/otp/verify")
@@ -70,7 +71,7 @@ async def me(user: CurrentUser | None = Depends(get_current_user)) -> dict:
         return {"user": None}
     return {"user": public_user({"id": user.id, "full_name": user.full_name, "phone": user.phone,
                                  "aadhaar_last4": user.aadhaar_last4, "role": user.role,
-                                 "department_name": user.department_name})}
+                                 "department_name": user.department_name, "email": user.email})}
 
 
 @router.post("/logout")

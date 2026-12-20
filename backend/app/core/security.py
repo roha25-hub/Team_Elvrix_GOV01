@@ -35,6 +35,7 @@ class CurrentUser:
     aadhaar_last4: str | None = None
     department_name: str | None = None
     session_id: UUID | None = None
+    email: str | None = None
 
     def at_least(self, role: Role) -> bool:
         return ROLE_RANK[self.role] >= ROLE_RANK[role]
@@ -92,7 +93,7 @@ async def get_current_user(request: Request) -> CurrentUser | None:
     async with get_pool().connection() as conn:
         cur = await conn.execute(
             """select p.id, p.role::text as role, p.department_id, p.full_name, p.phone, p.aadhaar_last4,
-                      d.name as department_name
+                      p.email, d.name as department_name
                from public.sessions s
                join public.profiles p on p.id = s.user_id
                left join public.departments d on d.id = p.department_id
@@ -105,7 +106,7 @@ async def get_current_user(request: Request) -> CurrentUser | None:
     return CurrentUser(
         id=row["id"], role=row["role"], department_id=row["department_id"], full_name=row["full_name"] or None,
         phone=row["phone"], aadhaar_last4=row["aadhaar_last4"], department_name=row["department_name"],
-        session_id=session_id,
+        session_id=session_id, email=row["email"],
     )
 
 

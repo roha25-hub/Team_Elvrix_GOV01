@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from typing import Literal
 from uuid import UUID
 
-Stage = Literal["intake", "classification", "duplicate", "routing", "ownership", "evidence", "approval"]
+Stage = Literal["intake", "classification", "duplicate", "routing", "ownership", "evidence", "approval", "watchdog"]
 StepState = Literal["Completed", "Pending", "Uncertain", "Failed", "Running", "Blocked"]
 Actor = Literal["Citizen", "Agent", "Department", "Official"]
 

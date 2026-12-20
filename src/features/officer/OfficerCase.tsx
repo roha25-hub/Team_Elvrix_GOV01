@@ -19,9 +19,11 @@ import type { Grievance } from "@/types/grievance";
 import { formatDate } from "@/utils/categories";
 import { allowed, actions, blockers, nextStep, type Decision } from "./model";
 import { DecisionDialog } from "./DecisionDialog";
+import { ResolveSnap } from "./ResolveSnap";
 import { Priority } from "./QueueList";
 import { DueBadge } from "@/features/DueBadge";
 import { PhotoCheckNote } from "@/features/PhotoCheckNote";
+import { HistoryIntegrity } from "@/features/HistoryIntegrity";
 import { OlostepSource } from "@/features/OlostepSource";
 import { EvidenceViewer } from "@/components/EvidenceViewer";
 import { Reveal } from "@/components/Feedback";
@@ -187,6 +189,7 @@ export function OfficerCase({ g }: { g: Grievance }) {
             {demo && (
               <p>Demo history only. Agent and staff entries are simulated.</p>
             )}
+            <HistoryIntegrity g={g} />
             {g.history?.length ? (
               <ol>
                 {[...g.history].reverse().map((item, i) => (
@@ -238,6 +241,9 @@ export function OfficerCase({ g }: { g: Grievance }) {
               </ul>
             )}
             {g.approvedBy && <p>Approved by {g.approvedBy}</p>}
+            {!demo && choices.includes("propose") && (
+              <ResolveSnap key={g.id} caseId={g.id} />
+            )}
             {choices.length > 0 ? (
               <div className="ops-decisions">
                 {choices.map((type, i) => (

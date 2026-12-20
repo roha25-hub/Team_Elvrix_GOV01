@@ -39,6 +39,14 @@ def photo(label: str, water: bool) -> str:
     return "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode()
 
 
+def checked_photo(client: httpx.Client, data_url: str) -> dict:
+    """Report photos must pass the authenticity gate first (POST /reports/photo-check).
+    Note: this script draws a cartoon-like photo, which the agent may now refuse as artwork."""
+    raw = base64.b64decode(data_url.split(",", 1)[1])
+    result = check(client.post("/reports/photo-check", content=raw, headers={"Content-Type": "image/jpeg"}))
+    return {"photo": result["photo"], "snapToken": result["token"]}
+
+
 def check(response: httpx.Response, expected: int = 200) -> dict:
     if response.status_code != expected:
         raise SystemExit(f"FAILED {response.request.method} {response.request.url.path}: "
@@ -80,7 +88,7 @@ def main() -> None:
         "category": "water",
         "description": "Rain water is standing at the south gate of the government school in Dharampeth. "
                        "Children have to walk through it. Call me on 9876543210.",
-        "photo": photo("complaint", water=True),
+        **checked_photo(citizen, photo("complaint", water=True)),
     }), 201)
     ref = case["id"]
     print(f"  case {ref} ({'linked to an existing case' if case['linked'] else 'new case'}) -> {case['department']}, status {case['status']}")

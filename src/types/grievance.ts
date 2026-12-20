@@ -16,6 +16,71 @@ export const grievance = z
       .object({ reason: z.string().trim().min(1), photo: photo.optional() })
       .optional(),
     history: z.array(event).optional(),
+    /** Live case tracker built by the server from recorded steps (no AI). */
+    tracker: z
+      .object({
+        stages: z.array(
+          z.object({
+            key: z.enum([
+              "reported",
+              "checked",
+              "routed",
+              "accepted",
+              "work",
+              "proof",
+              "closed",
+            ]),
+            label: z.string(),
+            state: z.enum(["done", "current", "todo", "problem"]),
+            detail: z.string().nullable().optional(),
+            at: z.iso.datetime({ offset: true }).nullable().optional(),
+          }),
+        ),
+        current: z.string().nullable().optional(),
+        holder: z
+          .object({
+            who: z.string(),
+            waitingFor: z.string(),
+            since: z.iso.datetime({ offset: true }),
+          })
+          .nullable()
+          .optional(),
+        work: z.array(
+          z.object({
+            item: z.string(),
+            status: z.enum(["open", "submitted", "done"]),
+          }),
+        ),
+        transfers: z.array(
+          z.object({
+            from: z.string(),
+            to: z.string(),
+            at: z.iso.datetime({ offset: true }),
+          }),
+        ),
+        flags: z.array(
+          z.object({
+            kind: z.enum([
+              "overdue",
+              "sla_risk",
+              "ping_pong",
+              "reopened",
+              "proof_rejected",
+            ]),
+            message: z.string(),
+          }),
+        ),
+        dueAt: z.iso.datetime({ offset: true }).nullable().optional(),
+        updatedAt: z.iso.datetime({ offset: true }),
+      })
+      .optional(),
+    historyIntegrity: z
+      .object({
+        ok: z.boolean(),
+        entries: z.number(),
+        head: z.string().nullable().optional(),
+      })
+      .optional(),
     priority: z.enum(["High", "Medium", "Low"]).optional(),
     assignee: z.string().nullable().optional(),
     reportedAt: z.iso.datetime({ offset: true }).optional(),
@@ -63,12 +128,16 @@ export const grievance = z
     location: z.string().min(1),
     category: z.enum([
       "road",
+      "highway",
       "water",
       "drainage",
       "light",
+      "electricity",
+      "traffic",
       "waste",
       "park",
       "sanitation",
+      "health",
       "encroachment",
       "animals",
       "other",
@@ -103,6 +172,13 @@ export type CitizenAction =
       type: "report";
       input: Pick<Grievance, "title" | "location" | "category" | "photo"> & {
         description: string;
+        /** AI Snap: exact coordinates and the server-signed photo facts. */
+        lat?: number;
+        lng?: number;
+        snapToken?: string;
+        /** The citizen's phone position: typed place names are searched near it. */
+        nearLat?: number;
+        nearLng?: number;
       };
     }
   | { type: "dispute"; id: string; input: NonNullable<Grievance["dispute"]> }

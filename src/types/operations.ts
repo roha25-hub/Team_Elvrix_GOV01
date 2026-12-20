@@ -7,6 +7,7 @@ export const stages = [
   "ownership",
   "evidence",
   "approval",
+  "watchdog",
 ] as const;
 export const labels: Record<Stage, string> = {
   intake: "Grievance intake",
@@ -16,6 +17,7 @@ export const labels: Record<Stage, string> = {
   ownership: "Ownership confirmation",
   evidence: "Evidence verification",
   approval: "Human approval",
+  watchdog: "Watchdog check",
 };
 export type Stage = (typeof stages)[number];
 const state = z.enum([

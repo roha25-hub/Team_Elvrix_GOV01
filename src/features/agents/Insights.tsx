@@ -12,6 +12,7 @@ import type { Grievance } from "@/types/grievance";
 import { demo } from "@/hooks/useGrievances";
 import { displayTime, totals, counts } from "./model";
 import { categories } from "@/utils/categories";
+import { IntegritySummary } from "@/features/HistoryIntegrity";
 
 function stateColor(state: string) {
   return (
@@ -145,6 +146,7 @@ export function Audit({ cases }: { cases: Grievance[] }) {
           </select>
         )}
       </div>
+      <IntegritySummary />
       {demo && (
         <p className="cc-tip">
           Illustrative audit examples only. These are simulated incidents, not

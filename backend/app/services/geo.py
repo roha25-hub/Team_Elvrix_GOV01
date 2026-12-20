@@ -34,8 +34,10 @@ def _city(address: dict) -> str | None:
     return None
 
 
-async def locate(text: str) -> Place | None:
-    key = text.strip().lower()
+async def locate(text: str, near: tuple[float, float] | None = None) -> Place | None:
+    """`near`: the citizen's own position, if known. Place names are searched around it first
+    (about 50 km), so "St Vincent Pallotti" means the one in Nagpur, not the one in Mumbai."""
+    key = text.strip().lower() + (f"@{near[0]:.1f},{near[1]:.1f}" if near else "")
     if key in _cache:
         return _cache[key]
     settings = get_settings()
@@ -55,8 +57,17 @@ async def locate(text: str) -> Place | None:
                 address = data.get("address") or {}
                 place = Place(lat, lon, _city(address), address.get("state"), data.get("display_name") or text)
             else:
-                response = await client.get("/search", params={"q": text, "format": "jsonv2", "addressdetails": 1, "limit": 1, "countrycodes": "in"})
-                results = response.json() if response.status_code == 200 else []
+                params = {"q": text, "format": "jsonv2", "addressdetails": 1, "limit": 1, "countrycodes": "in"}
+                results = []
+                if near:
+                    box = f"{near[1] - 0.5},{near[0] + 0.5},{near[1] + 0.5},{near[0] - 0.5}"  # lon/lat, ~50 km
+                    response = await client.get("/search", params={**params, "viewbox": box, "bounded": 1})
+                    results = response.json() if response.status_code == 200 else []
+                    if not results:
+                        await _limiter.acquire()
+                if not results:
+                    response = await client.get("/search", params=params)
+                    results = response.json() if response.status_code == 200 else []
                 if not results:
                     _cache[key] = None
                     return None

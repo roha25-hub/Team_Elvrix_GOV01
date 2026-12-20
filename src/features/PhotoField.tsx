@@ -2,25 +2,30 @@ import { useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Camera, ImagePlus, X } from "lucide-react";
 import { demo } from "@/hooks/useGrievances";
-export function usePhoto() {
+/** `maxMB`: largest original file accepted (it is resized before upload anyway). */
+export function usePhoto(maxMB = 5) {
   const [src, setSrc] = useState<string>();
+  /** The original file, with its camera time/GPS intact (used by AI Snap). */
+  const [file, setFile] = useState<File>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
   function reset() {
     setSrc(undefined);
+    setFile(undefined);
     setError("");
     if (input.current) input.current.value = "";
   }
   async function select(file?: File) {
     setSrc(undefined);
+    setFile(undefined);
     setError("");
     if (!file) return;
     if (
       !["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
-      file.size > 5 * 1024 * 1024
+      file.size > maxMB * 1024 * 1024
     ) {
-      setError("Choose a JPEG, PNG or WebP photo up to 5 MB.");
+      setError(`Choose a JPEG, PNG or WebP photo up to ${maxMB} MB.`);
       return;
     }
     setBusy(true);
@@ -37,6 +42,7 @@ export function usePhoto() {
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
         setSrc(canvas.toDataURL("image/jpeg", 0.82));
+        setFile(file);
       } finally {
         bitmap.close();
       }
@@ -48,13 +54,21 @@ export function usePhoto() {
       setBusy(false);
     }
   }
-  return { src, busy, error, reset, select, input };
+  return { src, file, busy, error, reset, select, input };
 }
 /** Phones open their own camera app; laptops/desktops use the webcam in a small window. */
 const touchDevice = () =>
   window.matchMedia?.("(pointer: coarse)").matches ?? false;
 
-export function PhotoField({ photo }: { photo: ReturnType<typeof usePhoto> }) {
+export function PhotoField({
+  photo,
+  title = "Evidence photo (optional)",
+  help,
+}: {
+  photo: ReturnType<typeof usePhoto>;
+  title?: string;
+  help?: string;
+}) {
   const [webcam, setWebcam] = useState(false);
   function pick(live: boolean) {
     const input = photo.input.current;
@@ -70,7 +84,7 @@ export function PhotoField({ photo }: { photo: ReturnType<typeof usePhoto> }) {
   return (
     <div className="photo-field">
       <p className="photo-title">
-        <Camera size={18} aria-hidden /> Evidence photo (optional)
+        <Camera size={18} aria-hidden /> {title}
       </p>
       <div className="photo-actions">
         <button
@@ -99,11 +113,15 @@ export function PhotoField({ photo }: { photo: ReturnType<typeof usePhoto> }) {
         onChange={(e) => void photo.select(e.target.files?.[0])}
       />
       <p id="photo-help">
-        A live photo taken at the spot is checked fastest. JPEG, PNG or WebP up
-        to 5 MB.{" "}
-        {demo
-          ? "A resized copy stays in this tab."
-          : "A resized copy without location metadata is uploaded."}
+        {help ?? (
+          <>
+            A live photo taken at the spot is checked fastest. JPEG, PNG or WebP
+            up to 5 MB.{" "}
+            {demo
+              ? "A resized copy stays in this tab."
+              : "A resized copy without location metadata is uploaded."}
+          </>
+        )}
       </p>
       {photo.busy && <p role="status">Preparing photo…</p>}
       {photo.error && <p role="alert">{photo.error}</p>}
