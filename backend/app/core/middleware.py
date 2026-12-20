@@ -13,18 +13,31 @@ _DOCS_CSP = (
     "frame-ancestors 'none'"
 )
 _DOCS_PATHS = ("/docs", "/openapi.json")
+# Website pages, only when this server also serves the website (desktop app).
+_SITE_CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: blob: https://tile.openstreetmap.org; font-src 'self' data:; "
+    "media-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; "
+    "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+)
 
 
 class SecurityHeadersMiddleware:
-    def __init__(self, app: ASGIApp, *, hsts: bool) -> None:
+    def __init__(self, app: ASGIApp, *, hsts: bool, site_outside: str | None = None) -> None:
         self.app = app
         self.hsts = hsts
+        # When set, paths outside this prefix (the API) are website pages.
+        self.site_outside = site_outside
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
         is_docs = scope["path"].startswith(_DOCS_PATHS)
+        is_site = (
+            self.site_outside is not None and not is_docs
+            and not scope["path"].startswith(self.site_outside)
+        )
 
         async def send_with_headers(message: Message) -> None:
             if message["type"] == "http.response.start":
@@ -32,10 +45,15 @@ class SecurityHeadersMiddleware:
                 headers["X-Content-Type-Options"] = "nosniff"
                 headers["X-Frame-Options"] = "DENY"
                 headers["Referrer-Policy"] = "no-referrer"
-                headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
                 headers["Cross-Origin-Opener-Policy"] = "same-origin"
-                headers["Content-Security-Policy"] = _DOCS_CSP if is_docs else _API_CSP
-                if not is_docs:
+                if is_site:
+                    # The website needs the camera (Snap) and location (report place).
+                    headers["Permissions-Policy"] = "camera=(self), microphone=(), geolocation=(self)"
+                    headers["Content-Security-Policy"] = _SITE_CSP
+                else:
+                    headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+                    headers["Content-Security-Policy"] = _DOCS_CSP if is_docs else _API_CSP
+                if not is_docs and not is_site:
                     headers["Cache-Control"] = "no-store"
                 if self.hsts:
                     headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"

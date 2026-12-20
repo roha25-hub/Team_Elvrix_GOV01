@@ -94,7 +94,7 @@ export function RecordRow({
                 : {
                     "Under review": g.confirmed
                       ? "The department will inspect your report."
-                      : "The department needs to confirm ownership.",
+                      : "The responsible department is being assigned.",
                     "In progress":
                       "Check the outstanding work below. Once repairs are complete, review the evidence here.",
                     "Awaiting approval":

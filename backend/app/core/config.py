@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     forwarded_allow_ips: str = "127.0.0.1"
     max_body_bytes: int = 6 * 1024 * 1024
     rate_limit_default: str = "120/minute"
+    # Desktop app only: folder of the built website for this server to serve as well.
+    frontend_dir: str | None = None
 
     # Database
     database_url: SecretStr | None = None

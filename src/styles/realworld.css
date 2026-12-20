@@ -1410,3 +1410,38 @@ li[data-state="todo"] strong {
 .resolve-snap.done small {
   color: #5b6b82;
 }
+
+/* ---------- Phones & tablets: final polish ---------- */
+/* Officer department banner: the department name must stay white on the blue banner. */
+.dept-banner .dept-banner-name strong {
+  color: #fff;
+}
+@media (max-width: 560px) {
+  /* Officer case: complaint and repair evidence stack instead of squeezing side by side.
+     (More specific than officer.css, which loads later.) */
+  .ops-box .ops-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 350px) {
+  /* Very small phones: the "How tracking works" help icon gives way so the header fits. */
+  .bar [aria-label="How tracking works"] {
+    display: none;
+  }
+}
+@media (max-width: 480px) {
+  /* Signed-out header: "Sign in" shows as an icon (its name stays for screen readers),
+     so logo, Register, help and menu fit on every phone. */
+  .bar .account > a:not(.nav-cta) {
+    font-size: 0;
+    gap: 0;
+    padding-inline: 6px;
+  }
+  .bar .account > a:not(.nav-cta) svg {
+    width: 20px;
+    height: 20px;
+  }
+  .bar .account .nav-cta {
+    padding-inline: 12px;
+  }
+}

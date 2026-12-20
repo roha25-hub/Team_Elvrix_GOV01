@@ -4,11 +4,12 @@ import asyncio
 import contextlib
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
 
@@ -86,7 +87,11 @@ def create_app() -> FastAPI:
         max_age=600,
     )
     app.add_middleware(OriginCheckMiddleware, allowed_origins=settings.cors_origin_list)
-    app.add_middleware(SecurityHeadersMiddleware, hsts=not settings.is_dev)
+    site_root = _site_root(settings.frontend_dir)
+    app.add_middleware(
+        SecurityHeadersMiddleware, hsts=not settings.is_dev,
+        site_outside=settings.api_prefix if site_root else None,
+    )
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_body_bytes)
 
     @app.exception_handler(RateLimitExceeded)
@@ -139,7 +144,34 @@ def create_app() -> FastAPI:
         return _detail(500, "Internal server error.")
 
     app.include_router(api_router, prefix=settings.api_prefix)
+    if site_root:
+        _serve_site(app, site_root, settings.api_prefix)
     return app
+
+
+def _site_root(folder: str | None) -> Path | None:
+    """The built website folder, when this server should serve it (desktop app only)."""
+    if not folder:
+        return None
+    root = Path(folder).resolve()
+    return root if (root / "index.html").is_file() else None
+
+
+def _serve_site(app: FastAPI, root: Path, api_prefix: str) -> None:
+    """Serve the built website; unknown paths get index.html so in-app links work."""
+    api = api_prefix.strip("/") + "/"
+    index = root / "index.html"
+
+    @app.get("/{path:path}", include_in_schema=False)
+    async def site(path: str):
+        if (path + "/").startswith(api):
+            return _detail(404, "Not Found")
+        target = (root / path).resolve()
+        if path and target.is_file() and target.is_relative_to(root):
+            return FileResponse(target)
+        if "." in path.rsplit("/", 1)[-1]:
+            return _detail(404, "Not Found")  # a missing file, not a page
+        return FileResponse(index)
 
 
 app = create_app()
